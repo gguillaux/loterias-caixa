@@ -1,0 +1,22 @@
+appId: com.loterias.caixa.analytics
+productName: Loterias Caixa Analytics
+directories:
+  output: release
+files:
+  - dist/**/*
+  - from: ../web/dist
+    to: web/dist
+    filter:
+      - '**/*'
+  - package.json
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Utility
+win:
+  target:
+    - nsis
+mac:
+  target:
+    - dmg

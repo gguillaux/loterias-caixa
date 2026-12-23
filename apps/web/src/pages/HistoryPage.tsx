@@ -1,0 +1,196 @@
+import { formatNumber, type Draw, type GameId, type StatsReport } from '@loterias/core';
+import { Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { EmptyState } from '../components/EmptyState';
+import { useI18n } from '../i18n/I18nContext';
+
+interface HistoryPageProps {
+  game: GameId;
+  draws: Draw[];
+  stats: StatsReport | null;
+  syncing: boolean;
+  onSyncRecent: () => void;
+  onSyncFull: () => void;
+}
+
+const PAGE_SIZE = 25;
+
+export function HistoryPage({
+  draws,
+  stats,
+  syncing,
+  onSyncRecent,
+  onSyncFull,
+}: HistoryPageProps) {
+  const { t, formatCurrency, formatDate } = useI18n();
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+
+  const reversed = useMemo(() => [...draws].reverse(), [draws]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim();
+    if (!q) return reversed;
+    const tokens = q.split(/[\s,]+/).filter(Boolean);
+    return reversed.filter((d) => {
+      if (String(d.concurso).includes(q) || formatDate(d.date).includes(q) || d.date.includes(q)) {
+        return true;
+      }
+      const nums = tokens.map((tok) => (/^\d+$/.test(tok) ? Number.parseInt(tok, 10) : NaN)).filter((n) => !Number.isNaN(n));
+      if (nums.length > 0 && nums.every((n) => d.numbers.includes(n))) {
+        return true;
+      }
+      return false;
+    });
+  }, [reversed, query, formatDate]);
+
+  const chartData = useMemo(() => {
+    const pts = stats?.prizeHistory ?? [];
+    if (pts.length <= 240) return pts;
+    const step = Math.ceil(pts.length / 240);
+    return pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+  }, [stats]);
+
+  if (draws.length === 0) {
+    return <EmptyState syncing={syncing} onSyncRecent={onSyncRecent} onSyncFull={onSyncFull} />;
+  }
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  return (
+    <>
+      <section className="grid-2">
+        <div className="card">
+          <div className="card-header">
+            <h3 className="card-title">{t('winnersChart')}</h3>
+          </div>
+          <div style={{ width: '100%', height: 240 }}>
+            <ResponsiveContainer>
+              <LineChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="concurso" stroke="var(--text-muted)" fontSize={11} />
+                <YAxis stroke="var(--text-muted)" fontSize={11} allowDecimals={false} />
+                <Tooltip contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10 }} />
+                <Line type="monotone" dataKey="topTierWinners" stroke="var(--accent)" dot={false} strokeWidth={2} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-header">
+            <h3 className="card-title">{t('prizeChart')}</h3>
+          </div>
+          <div style={{ width: '100%', height: 240 }}>
+            <ResponsiveContainer>
+              <AreaChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="concurso" stroke="var(--text-muted)" fontSize={11} />
+                <YAxis stroke="var(--text-muted)" fontSize={11} tickFormatter={(v) => `${(Number(v) / 1e6).toFixed(0)}M`} />
+                <Tooltip
+                  formatter={(v: number) => formatCurrency(v)}
+                  contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10 }}
+                />
+                <Area type="monotone" dataKey="totalCollected" stroke="#38bdf8" fill="rgba(56,189,248,0.18)" />
+                <Area type="monotone" dataKey="estimatedNextPrize" stroke="#f59e0b" fill="rgba(245,158,11,0.16)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 220 }}>
+            <Search size={17} color="var(--text-muted)" />
+            <input
+              className="input"
+              style={{ flex: 1 }}
+              placeholder={t('searchHistory')}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+          <span className="badge tabular">
+            {filtered.length.toLocaleString()} {t('draws')}
+          </span>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>{t('concurso')}</th>
+                <th>{t('date')}</th>
+                <th>{t('numbers')}</th>
+                <th>{t('status')}</th>
+                <th>{t('estimatedPrize')}</th>
+              </tr>
+            </thead>
+            <tbody className="tabular">
+              {pageRows.map((d) => (
+                <tr key={d.concurso}>
+                  <td style={{ fontWeight: 700 }}>#{d.concurso}</td>
+                  <td>{formatDate(d.date)}</td>
+                  <td style={{ whiteSpace: 'normal', minWidth: 280 }}>
+                    <div className="balls-row" style={{ gap: 4 }}>
+                      {d.numbers.map((n) => (
+                        <span key={n} className="ball ball-sm">
+                          {formatNumber(n)}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+                  <td>
+                    <span className={`badge ${d.accumulated ? 'badge-warning' : 'badge-success'}`}>
+                      {d.accumulated ? t('accumulated') : t('paidOut')}
+                    </span>
+                  </td>
+                  <td>{d.estimatedNextPrize > 0 ? formatCurrency(d.estimatedNextPrize) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={safePage <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            {t('previous')}
+          </button>
+          <span className="card-subtitle tabular">
+            {t('pageOf')} {safePage} / {totalPages}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={safePage >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            {t('next')}
+          </button>
+        </div>
+      </section>
+    </>
+  );
+}

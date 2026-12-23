@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import {
+  checkBetAgainstHistory,
+  exportBetsCsv,
+  parseBetsCsv,
+  parseNumberInput,
+} from '../src/index.js';
+import type { Draw } from '../src/types.js';
+
+describe('checkBetAgainstHistory', () => {
+  it('counts Lotomania 0-hit prize tier as winning', () => {
+    const draws: Draw[] = [
+      {
+        game: 'lotomania',
+        concurso: 1,
+        date: '2026-01-01',
+        nextDate: null,
+        numbers: Array.from({ length: 20 }, (_, i) => i + 50), // 50..69
+        drawOrder: Array.from({ length: 20 }, (_, i) => i + 50),
+        accumulated: false,
+        totalCollected: 0,
+        estimatedNextPrize: 0,
+        accumulatedNextPrize: 0,
+        prizeTiers: [],
+        location: 'SP',
+      },
+      {
+        game: 'lotomania',
+        concurso: 2,
+        date: '2026-01-02',
+        nextDate: null,
+        numbers: Array.from({ length: 20 }, (_, i) => i), // 00..19
+        drawOrder: Array.from({ length: 20 }, (_, i) => i),
+        accumulated: false,
+        totalCollected: 0,
+        estimatedNextPrize: 0,
+        accumulatedNextPrize: 0,
+        prizeTiers: [],
+        location: 'SP',
+      },
+    ];
+
+    const bet = Array.from({ length: 50 }, (_, i) => i); // 00..49
+    const summary = checkBetAgainstHistory('lotomania', bet, draws);
+
+    expect(summary.totalDrawsChecked).toBe(2);
+    expect(summary.tierCounts[0]).toBe(1); // draw #1 had 0 hits!
+    expect(summary.tierCounts[20]).toBe(1); // draw #2 had 20 hits!
+    expect(summary.latestHitCount).toBe(20);
+    expect(summary.bestHitCount).toBe(20);
+  });
+
+  it('counts Lotofácil 11..15 hit tiers accurately', () => {
+    const draw: Draw = {
+      game: 'lotofacil',
+      concurso: 100,
+      date: '2026-01-01',
+      nextDate: null,
+      numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      drawOrder: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      accumulated: false,
+      totalCollected: 0,
+      estimatedNextPrize: 0,
+      accumulatedNextPrize: 0,
+      prizeTiers: [],
+      location: 'SP',
+    };
+    const bet = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 24, 25];
+    const summary = checkBetAgainstHistory('lotofacil', bet, [draw]);
+    expect(summary.latestHitCount).toBe(13);
+    expect(summary.tierCounts[13]).toBe(1);
+    expect(summary.tierCounts[14]).toBe(0);
+  });
+});
+
+describe('CSV and manual parsing', () => {
+  it('parses labeled and plain CSV rows and skips headers', () => {
+    const csv = [
+      'Nome,B1,B2,B3,B4,B5',
+      'Aposta1,01,02,03,04,05,06,07,08,09,10,11,12,13,14,15',
+      '00;02;04;06;08;10;12;14;16;18;20;22;24;25',
+    ].join('\n');
+
+    const lf = parseBetsCsv('lotofacil', csv);
+    expect(lf).toHaveLength(2);
+    expect(lf[0]?.name).toBe('Aposta1');
+    expect(lf[0]?.numbers).toHaveLength(15);
+    // 00 is filtered out for Lotofácil
+    expect(lf[1]?.numbers).not.toContain(0);
+
+    const exported = exportBetsCsv([
+      { id: '1', game: 'lotomania', name: 'ZeroTest', numbers: [0, 5, 99], createdAt: '2026-01-01' },
+    ]);
+    expect(exported).toBe('ZeroTest,00,05,99');
+  });
+
+  it('parses freeform number input preserving Lotomania 00', () => {
+    expect(parseNumberInput('lotomania', '00 05, 99; 105 - 00')).toEqual([0, 5, 99]);
+  });
+});

@@ -1,0 +1,27 @@
+{
+  "name": "loterias-caixa",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Offline-first TypeScript PWA & Electron app for Caixa lottery analytics (Lotofácil & Lotomania)",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev:web": "npm run dev -w @loterias/web",
+    "dev:desktop": "npm run build -w @loterias/core && npm run build -w @loterias/desktop && concurrently -k -n web,electron \"npm run dev -w @loterias/web\" \"wait-on http://localhost:5173 && VITE_DEV_SERVER_URL=http://localhost:5173 npm run start -w @loterias/desktop\"",
+    "build": "npm run build -w @loterias/core && npm run build -w @loterias/web && npm run build -w @loterias/desktop",
+    "test": "npm run test -w @loterias/core",
+    "typecheck": "npm run build -w @loterias/core && npm run typecheck -w @loterias/core && npm run typecheck -w @loterias/web && npm run typecheck -w @loterias/desktop",
+    "package:desktop": "npm run build && npm run package -w @loterias/desktop"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3",
+    "wait-on": "^8.0.2"
+  }
+}

@@ -1,0 +1,537 @@
+import {
+  DEFAULT_ENSEMBLE_WEIGHTS,
+  formatNumber,
+  getGameConfig,
+  type BacktestResult,
+  type Draw,
+  type EnsembleWeights,
+  type GameId,
+  type GeneratedBet,
+  type PredictionModelId,
+  type PredictionReport,
+} from '@loterias/core';
+import { AlertTriangle, BookmarkPlus, CheckCircle2, Play, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { EmptyState } from '../components/EmptyState';
+import { LotteryGrid, type GridCellState } from '../components/LotteryGrid';
+import { useI18n } from '../i18n/I18nContext';
+import type { TranslationKey } from '../i18n/translations';
+import { analyticsWorker } from '../services/workerClient';
+
+interface PredictorPageProps {
+  game: GameId;
+  draws: Draw[];
+  syncing: boolean;
+  onSyncRecent: () => void;
+  onSyncFull: () => void;
+  onSendToChecker: (numbers: number[]) => void;
+  onSaveBet: (name: string, numbers: number[]) => void;
+}
+
+export function PredictorPage({
+  game,
+  draws,
+  syncing,
+  onSyncRecent,
+  onSyncFull,
+  onSendToChecker,
+  onSaveBet,
+}: PredictorPageProps) {
+  const { t } = useI18n();
+  const cfg = getGameConfig(game);
+
+  const [model, setModel] = useState<PredictionModelId>('ensemble');
+  const [weights, setWeights] = useState<EnsembleWeights>({ ...DEFAULT_ENSEMBLE_WEIGHTS });
+  const [prediction, setPrediction] = useState<PredictionReport | null>(null);
+  const [locked, setLocked] = useState<number[]>([]);
+  const [excluded, setExcluded] = useState<number[]>([]);
+
+  const [genCount, setGenCount] = useState<number>(5);
+  const [betSize, setBetSize] = useState<number>(cfg.defaultBetSize);
+  const [temperature, setTemperature] = useState<number>(1.3);
+  const [oddMin, setOddMin] = useState<string>('');
+  const [oddMax, setOddMax] = useState<string>('');
+  const [sumMin, setSumMin] = useState<string>('');
+  const [sumMax, setSumMax] = useState<string>('');
+  const [frameMin, setFrameMin] = useState<string>('');
+  const [frameMax, setFrameMax] = useState<string>('');
+  const [repeatMin, setRepeatMin] = useState<string>('');
+  const [repeatMax, setRepeatMax] = useState<string>('');
+  const [generatedBets, setGeneratedBets] = useState<GeneratedBet[]>([]);
+  const [genEmptyMsg, setGenEmptyMsg] = useState(false);
+
+  const [testDraws, setTestDraws] = useState<number>(100);
+  const [backtest, setBacktest] = useState<BacktestResult | null>(null);
+  const [backtesting, setBacktesting] = useState(false);
+
+  useEffect(() => {
+    setBetSize(cfg.defaultBetSize);
+    setLocked([]);
+    setExcluded([]);
+    setGeneratedBets([]);
+    setBacktest(null);
+  }, [game, cfg.defaultBetSize]);
+
+  useEffect(() => {
+    if (draws.length === 0) {
+      setPrediction(null);
+      return;
+    }
+    let active = true;
+    analyticsWorker
+      .computePrediction(game, draws, { model, weights })
+      .then((res) => {
+        if (active) setPrediction(res);
+      })
+      .catch(console.error);
+    return () => {
+      active = false;
+    };
+  }, [game, draws, model, weights]);
+
+  const toggleGridNumber = (num: number) => {
+    if (locked.includes(num)) {
+      setLocked((prev) => prev.filter((n) => n !== num));
+      setExcluded((prev) => [...prev, num]);
+    } else if (excluded.includes(num)) {
+      setExcluded((prev) => prev.filter((n) => n !== num));
+    } else {
+      setLocked((prev) => [...prev, num]);
+    }
+  };
+
+  const cellMap = useMemo(() => {
+    const map = new Map<number, GridCellState>();
+    if (!prediction) return map;
+    for (const p of prediction.numbers) {
+      map.set(p.number, {
+        value: p.number,
+        label: p.label,
+        meta: `${p.score.toFixed(0)}`,
+        heat: p.score / 100,
+        heatColor: 'accent',
+        locked: locked.includes(p.number),
+        excluded: excluded.includes(p.number),
+      });
+    }
+    return map;
+  }, [prediction, locked, excluded]);
+
+  if (draws.length === 0) {
+    return <EmptyState syncing={syncing} onSyncRecent={onSyncRecent} onSyncFull={onSyncFull} />;
+  }
+
+  const parseOptInt = (v: string): number | undefined => {
+    const trimmed = v.trim();
+    if (!trimmed) return undefined;
+    const n = Number.parseInt(trimmed, 10);
+    return Number.isFinite(n) ? n : undefined;
+  };
+
+  const handleGenerate = async () => {
+    if (!prediction) return;
+    const latest = draws[draws.length - 1] ?? null;
+    const bets = await analyticsWorker.generateSmartBets(game, prediction, latest, {
+      count: genCount,
+      betSize,
+      temperature,
+      constraints: {
+        oddMin: parseOptInt(oddMin),
+        oddMax: parseOptInt(oddMax),
+        sumMin: parseOptInt(sumMin),
+        sumMax: parseOptInt(sumMax),
+        frameMin: parseOptInt(frameMin),
+        frameMax: parseOptInt(frameMax),
+        repeatMin: parseOptInt(repeatMin),
+        repeatMax: parseOptInt(repeatMax),
+        fixedNumbers: locked,
+        excludedNumbers: excluded,
+      },
+    });
+    setGeneratedBets(bets);
+    setGenEmptyMsg(bets.length === 0);
+  };
+
+  const handleRunBacktest = async () => {
+    setBacktesting(true);
+    try {
+      const res = await analyticsWorker.runBacktest(game, draws, {
+        model,
+        weights,
+        testDraws,
+        betSize: cfg.defaultBetSize,
+      });
+      setBacktest(res);
+    } finally {
+      setBacktesting(false);
+    }
+  };
+
+  const backtestTierData = backtest
+    ? cfg.prizeHits.map((h) => ({
+        tier: `${h}`,
+        Model: backtest.modelTierCounts[h] ?? 0,
+        Random: backtest.randomTierCounts[h] ?? 0,
+      }))
+    : [];
+
+  return (
+    <>
+      <div className="disclaimer">
+        <AlertTriangle size={20} color="#f59e0b" style={{ flexShrink: 0, marginTop: 2 }} />
+        <div>
+          <strong>{t('disclaimerTitle')}</strong>
+          <span>{t('disclaimerBody')}</span>
+        </div>
+      </div>
+
+      {/* Model Selector & Weights */}
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3 className="card-title">{t('modelLabel')}</h3>
+            <div className="card-subtitle tabular">
+              {prediction ? `${prediction.basedOnDraws} ${t('draws')} • #${prediction.latestConcurso}` : ''}
+            </div>
+          </div>
+          <div className="segmented">
+            <button type="button" className={model === 'ensemble' ? 'active' : ''} onClick={() => setModel('ensemble')}>
+              {t('modelEnsemble')}
+            </button>
+            <button type="button" className={model === 'frequency' ? 'active' : ''} onClick={() => setModel('frequency')}>
+              {t('modelFrequency')}
+            </button>
+            <button type="button" className={model === 'overdue' ? 'active' : ''} onClick={() => setModel('overdue')}>
+              {t('modelOverdue')}
+            </button>
+            <button type="button" className={model === 'markov' ? 'active' : ''} onClick={() => setModel('markov')}>
+              {t('modelMarkov')}
+            </button>
+          </div>
+        </div>
+
+        {model === 'ensemble' && (
+          <div className="grid-3">
+            <div className="field">
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>{t('weightFreq')}</span>
+                <span className="tabular">{Math.round((prediction?.weights.frequency ?? 0) * 100)}%</span>
+              </div>
+              <div className="slider-row">
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(weights.frequency * 100)}
+                  onChange={(e) => setWeights((w) => ({ ...w, frequency: Number(e.target.value) / 100 }))}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>{t('weightOverdue')}</span>
+                <span className="tabular">{Math.round((prediction?.weights.overdue ?? 0) * 100)}%</span>
+              </div>
+              <div className="slider-row">
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(weights.overdue * 100)}
+                  onChange={(e) => setWeights((w) => ({ ...w, overdue: Number(e.target.value) / 100 }))}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>{t('weightMarkov')}</span>
+                <span className="tabular">{Math.round((prediction?.weights.markov ?? 0) * 100)}%</span>
+              </div>
+              <div className="slider-row">
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(weights.markov * 100)}
+                  onChange={(e) => setWeights((w) => ({ ...w, markov: Number(e.target.value) / 100 }))}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Score Heatmap + Ranked Table */}
+      <section className="grid-2">
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">{t('likelihoodGrid')}</h3>
+              <div className="card-subtitle">{t('lockHint')}</div>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {locked.length > 0 && (
+                <span className="badge badge-success">
+                  {t('fixed')}: {locked.length}
+                </span>
+              )}
+              {excluded.length > 0 && (
+                <span className="badge badge-danger">
+                  {t('excluded')}: {excluded.length}
+                </span>
+              )}
+            </div>
+          </div>
+          <LotteryGrid game={game} cells={cellMap} onSelect={toggleGridNumber} ariaLabel={t('likelihoodGrid')} />
+        </div>
+
+        <div className="card">
+          <div className="card-header">
+            <h3 className="card-title">{t('topRanked')}</h3>
+          </div>
+          <div className="table-wrap" style={{ maxHeight: 420, overflowY: 'auto' }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>{t('numbers')}</th>
+                  <th>{t('score')}</th>
+                  <th>Freq / Atraso / Markov</th>
+                  <th>Info</th>
+                </tr>
+              </thead>
+              <tbody className="tabular">
+                {(prediction?.numbers ?? []).slice(0, 25).map((p) => (
+                  <tr key={p.number}>
+                    <td>{p.rank}</td>
+                    <td>
+                      <span className="ball ball-sm">{p.label}</span>
+                    </td>
+                    <td style={{ fontWeight: 700 }}>{p.score.toFixed(1)}</td>
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <div className="factor-bar">
+                          <span style={{ width: `${p.factors.frequency}%`, background: '#ef4444' }} />
+                        </div>
+                        <div className="factor-bar">
+                          <span style={{ width: `${p.factors.overdue}%`, background: '#f59e0b' }} />
+                        </div>
+                        <div className="factor-bar">
+                          <span style={{ width: `${p.factors.markov}%`, background: '#38bdf8' }} />
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        {p.reasons.map((r) => (
+                          <span key={r} className="badge" style={{ fontSize: '0.68rem' }}>
+                            {t(`reason_${r}` as TranslationKey)}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* Smart Bet Generator */}
+      <section className="card">
+        <div className="card-header">
+          <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Sparkles size={18} color="var(--accent)" />
+            {t('betGenerator')}
+          </h3>
+          <button type="button" className="btn btn-primary" onClick={handleGenerate}>
+            <Sparkles size={15} />
+            {t('generateBtn')}
+          </button>
+        </div>
+
+        <div className="form-grid" style={{ marginBottom: 16 }}>
+          <label className="field">
+            {t('numGames')}
+            <input className="input tabular" type="number" min={1} max={20} value={genCount} onChange={(e) => setGenCount(Number(e.target.value) || 1)} />
+          </label>
+          <label className="field">
+            {t('betSize')}
+            <input
+              className="input tabular"
+              type="number"
+              min={cfg.minBetSize}
+              max={cfg.maxBetSize}
+              disabled={cfg.minBetSize === cfg.maxBetSize}
+              value={betSize}
+              onChange={(e) => setBetSize(Number(e.target.value) || cfg.defaultBetSize)}
+            />
+          </label>
+          <label className="field">
+            {t('temperature')} ({temperature.toFixed(1)})
+            <input
+              type="range"
+              min={0.4}
+              max={3.0}
+              step={0.1}
+              value={temperature}
+              onChange={(e) => setTemperature(Number(e.target.value))}
+            />
+          </label>
+          <label className="field">
+            {t('oddRange')}
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input className="input tabular" style={{ width: '100%' }} placeholder="min" value={oddMin} onChange={(e) => setOddMin(e.target.value)} />
+              <input className="input tabular" style={{ width: '100%' }} placeholder="max" value={oddMax} onChange={(e) => setOddMax(e.target.value)} />
+            </div>
+          </label>
+          <label className="field">
+            {t('sumRange')}
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input className="input tabular" style={{ width: '100%' }} placeholder="min" value={sumMin} onChange={(e) => setSumMin(e.target.value)} />
+              <input className="input tabular" style={{ width: '100%' }} placeholder="max" value={sumMax} onChange={(e) => setSumMax(e.target.value)} />
+            </div>
+          </label>
+          <label className="field">
+            {t('frameRange')}
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input className="input tabular" style={{ width: '100%' }} placeholder="min" value={frameMin} onChange={(e) => setFrameMin(e.target.value)} />
+              <input className="input tabular" style={{ width: '100%' }} placeholder="max" value={frameMax} onChange={(e) => setFrameMax(e.target.value)} />
+            </div>
+          </label>
+          <label className="field">
+            {t('repeatRange')}
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input className="input tabular" style={{ width: '100%' }} placeholder="min" value={repeatMin} onChange={(e) => setRepeatMin(e.target.value)} />
+              <input className="input tabular" style={{ width: '100%' }} placeholder="max" value={repeatMax} onChange={(e) => setRepeatMax(e.target.value)} />
+            </div>
+          </label>
+        </div>
+
+        {genEmptyMsg && <div className="badge badge-warning">{t('noBetsGenerated')}</div>}
+
+        {generatedBets.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {generatedBets.map((bet, idx) => (
+              <div
+                key={idx}
+                style={{
+                  padding: 12,
+                  borderRadius: 10,
+                  background: 'var(--bg)',
+                  border: '1px solid var(--border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <strong className="tabular">#{idx + 1}</strong>
+                    <span className="badge badge-accent tabular">Score {bet.avgScore}</span>
+                    <span className="badge tabular">Ímp {bet.oddCount}</span>
+                    <span className="badge tabular">Soma {bet.sum}</span>
+                    <span className="badge tabular">Mold {bet.frameCount}</span>
+                    <span className="badge tabular">Rep {bet.repeatCount}</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => onSaveBet(`${model.toUpperCase()} #${idx + 1}`, bet.numbers)}
+                    >
+                      <BookmarkPlus size={13} />
+                      {t('saveBet')}
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => onSendToChecker(bet.numbers)}>
+                      <CheckCircle2 size={13} />
+                      {t('sendToChecker')}
+                    </button>
+                  </div>
+                </div>
+                <div className="balls-row" style={{ gap: 5 }}>
+                  {bet.numbers.map((n) => (
+                    <span key={n} className="ball ball-sm">
+                      {formatNumber(n)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Walk-Forward Backtest */}
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3 className="card-title">{t('backtestTitle')}</h3>
+            <div className="card-subtitle">{t('backtestDesc')}</div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <select className="select tabular" value={testDraws} onChange={(e) => setTestDraws(Number(e.target.value))}>
+              <option value={50}>50 {t('draws')}</option>
+              <option value={100}>100 {t('draws')}</option>
+              <option value={200}>200 {t('draws')}</option>
+            </select>
+            <button type="button" className="btn btn-primary" disabled={backtesting} onClick={handleRunBacktest}>
+              <Play size={14} />
+              {backtesting ? t('runningBacktest') : t('runBacktest')}
+            </button>
+          </div>
+        </div>
+
+        {backtest && (
+          <>
+            <div className="grid-4" style={{ marginBottom: 16 }}>
+              <div style={{ background: 'var(--bg)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
+                <div className="kpi-label">{t('modelAvgHits')}</div>
+                <div className="kpi-value tabular" style={{ color: 'var(--accent)' }}>
+                  {backtest.modelAvgHits.toFixed(2)}
+                </div>
+              </div>
+              <div style={{ background: 'var(--bg)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
+                <div className="kpi-label">{t('randomAvgHits')}</div>
+                <div className="kpi-value tabular">{backtest.randomAvgHits.toFixed(2)}</div>
+              </div>
+              <div style={{ background: 'var(--bg)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
+                <div className="kpi-label">{t('modelPrizeHits')}</div>
+                <div className="kpi-value tabular">{backtest.modelTotalPrizeHits}</div>
+              </div>
+              <div style={{ background: 'var(--bg)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
+                <div className="kpi-label">{t('randomPrizeHits')}</div>
+                <div className="kpi-value tabular">{backtest.randomTotalPrizeHits}</div>
+              </div>
+            </div>
+
+            <div style={{ width: '100%', height: 240 }}>
+              <ResponsiveContainer>
+                <BarChart data={backtestTierData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="tier" stroke="var(--text-muted)" fontSize={12} />
+                  <YAxis stroke="var(--text-muted)" fontSize={11} allowDecimals={false} />
+                  <Tooltip contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10 }} />
+                  <Legend />
+                  <Bar dataKey="Model" fill="var(--accent)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Random" fill="#64748b" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </>
+        )}
+      </section>
+    </>
+  );
+}
