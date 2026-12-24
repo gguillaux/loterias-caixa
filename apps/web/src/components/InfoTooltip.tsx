@@ -50,9 +50,12 @@ export function InfoTip({
     const tooltipW = Math.min(310, window.innerWidth - 24);
     const centerX = rect.left + rect.width / 2;
     const left = Math.max(12, Math.min(window.innerWidth - tooltipW - 12, centerX - tooltipW / 2));
-    const preferTop = rect.top > 180;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const preferTop = rect.top > 180 && (rect.top > spaceBelow || spaceBelow < 160);
+    const rawTop = preferTop ? rect.top - 10 : rect.bottom + 10;
+    const top = Math.max(12, Math.min(window.innerHeight - 12, rawTop));
     setCoords({
-      top: preferTop ? rect.top - 10 : rect.bottom + 10,
+      top,
       left,
       placement: preferTop ? 'top' : 'bottom',
     });
@@ -72,12 +75,19 @@ export function InfoTip({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
+    const onPointerDown = (e: PointerEvent) => {
+      if (triggerRef.current && !triggerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
     const onScrollOrResize = () => updatePosition();
     window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('scroll', onScrollOrResize, true);
     window.addEventListener('resize', onScrollOrResize);
     return () => {
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('scroll', onScrollOrResize, true);
       window.removeEventListener('resize', onScrollOrResize);
     };
@@ -90,13 +100,23 @@ export function InfoTip({
         className={`tooltip-trigger ${className ?? ''}`}
         tabIndex={hasInteractiveChild ? undefined : 0}
         aria-describedby={open ? tooltipId : undefined}
-        onMouseEnter={show}
-        onMouseLeave={hide}
-        onFocus={show}
+        onPointerEnter={(e) => {
+          if (e.pointerType === 'mouse') show();
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'mouse') hide();
+        }}
+        onFocus={(e) => {
+          try {
+            if (e.currentTarget.matches(':focus-visible')) show();
+          } catch {
+            show();
+          }
+        }}
         onBlur={hide}
         onClick={(e) => {
-          // Allow touch/click toggling on icon-only triggers without hijacking button parents
-          if (!children) {
+          // Allow touch/click toggling on non-button triggers without hijacking button parents
+          if (!hasInteractiveChild) {
             e.stopPropagation();
             if (open) hide();
             else show();

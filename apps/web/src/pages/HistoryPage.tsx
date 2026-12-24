@@ -152,7 +152,7 @@ export function HistoryPage({
               <ConceptLabel concept="historyWinners" label={t('winnersChart')} />
             </h3>
           </div>
-          <div style={{ width: '100%', height: 240 }}>
+          <div className="chart-box-md">
             <ResponsiveContainer>
               <LineChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -171,7 +171,7 @@ export function HistoryPage({
               <ConceptLabel concept="historyPrizes" label={t('prizeChart')} />
             </h3>
           </div>
-          <div style={{ width: '100%', height: 240 }}>
+          <div className="chart-box-md">
             <ResponsiveContainer>
               <AreaChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -191,7 +191,7 @@ export function HistoryPage({
 
       <section className="card">
         <div className="card-header">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 220 }}>
+          <div className="search-col">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <Search size={17} color="var(--text-muted)" />
               <input
@@ -264,7 +264,7 @@ export function HistoryPage({
                 <tr key={d.concurso}>
                   <td style={{ fontWeight: 700 }}>#{d.concurso}</td>
                   <td>{formatDate(d.date)}</td>
-                  <td style={{ whiteSpace: 'normal', minWidth: 280 }}>
+                  <td className="history-numbers-cell">
                     <div className="balls-row" style={{ gap: 4 }}>
                       {d.numbers.map((n) => (
                         <span key={n} className="ball ball-sm">

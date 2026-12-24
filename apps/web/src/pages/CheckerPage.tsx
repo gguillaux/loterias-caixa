@@ -160,8 +160,7 @@ export function CheckerPage({
 
           <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
             <input
-              className="input"
-              style={{ flex: 1, minWidth: 180 }}
+              className="input input-flex"
               placeholder={t('pasteNumbers')}
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
@@ -173,8 +172,7 @@ export function CheckerPage({
 
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             <input
-              className="input"
-              style={{ flex: 1, minWidth: 180 }}
+              className="input input-flex"
               placeholder={t('betNamePlaceholder')}
               value={betName}
               onChange={(e) => setBetName(e.target.value)}
@@ -277,7 +275,7 @@ export function CheckerPage({
               </div>
 
               <div className="kpi-label">{t('recentMatches')}</div>
-              <div className="table-wrap" style={{ maxHeight: 220, overflowY: 'auto' }}>
+              <div className="table-wrap table-scroll-sm">
                 <table>
                   <thead>
                     <tr>

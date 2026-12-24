@@ -211,7 +211,7 @@ export function PrizesPage({
               </InfoTip>
             </div>
           </div>
-          <div style={{ width: '100%', height: 270 }}>
+          <div className="chart-box-lg">
             <ResponsiveContainer>
               <BarChart data={comparisonData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -264,7 +264,7 @@ export function PrizesPage({
               {t('noPaidDraws')}
             </div>
           ) : (
-            <div style={{ width: '100%', height: 270 }}>
+            <div className="chart-box-lg">
               <ResponsiveContainer>
                 <AreaChart data={activeTier.series}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />

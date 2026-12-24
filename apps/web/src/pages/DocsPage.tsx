@@ -214,7 +214,7 @@ export function DocsPage() {
             </label>
             <input
               type="range"
-              style={{ flex: 1, minWidth: 160, accentColor: 'var(--accent)' }}
+              style={{ flex: 1, minWidth: 120, accentColor: 'var(--accent)' }}
               min={calcCfg.minBetSize}
               max={calcCfg.maxBetSize}
               disabled={calcCfg.minBetSize === calcCfg.maxBetSize}
@@ -511,7 +511,7 @@ export function DocsPage() {
                 : 'The exact same definitions displayed when hovering (?) anywhere inside the app.'}
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 220 }}>
+          <div className="search-row">
             <Search size={16} color="var(--text-muted)" />
             <input
               className="input"

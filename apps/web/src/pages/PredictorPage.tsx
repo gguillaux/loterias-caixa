@@ -440,7 +440,7 @@ export function PredictorPage({
               </button>
             )}
           </div>
-          <div className="table-wrap" style={{ maxHeight: 420, overflowY: 'auto' }}>
+          <div className="table-wrap table-scroll-lg">
             <table>
               <thead>
                 <tr>
@@ -717,7 +717,7 @@ export function PredictorPage({
               </div>
             </div>
 
-            <div style={{ width: '100%', height: 240 }}>
+            <div className="chart-box-md">
               <ResponsiveContainer>
                 <BarChart data={backtestTierData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -734,7 +734,7 @@ export function PredictorPage({
             {backtestSeriesData.length > 0 && (
               <div style={{ marginTop: 18 }}>
                 <div className="kpi-label" style={{ marginBottom: 8 }}>{t('backtestSeriesTitle')}</div>
-                <div style={{ width: '100%', height: 220 }}>
+                <div className="chart-box-sm">
                   <ResponsiveContainer>
                     <LineChart data={backtestSeriesData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />

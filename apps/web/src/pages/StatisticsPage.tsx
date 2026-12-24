@@ -287,7 +287,7 @@ export function StatisticsPage({
             {t('expected')}: {expectedPct}%
           </span>
         </div>
-        <div style={{ width: '100%', height: 280 }}>
+        <div className="chart-box-lg">
           <ResponsiveContainer>
             <BarChart data={freqChartData}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -321,7 +321,7 @@ export function StatisticsPage({
             </h3>
             <span className="card-subtitle tabular">{t('avgShort')} {stats.summaryMetrics.avgOdd.toFixed(2)}</span>
           </div>
-          <div style={{ width: '100%', height: 220 }}>
+          <div className="chart-box-sm">
             <ResponsiveContainer>
               <BarChart data={stats.distributions.oddCount}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -343,7 +343,7 @@ export function StatisticsPage({
               {t('avgShort')} {stats.summaryMetrics.avgSum.toFixed(1)} ± {stats.summaryMetrics.stdSum.toFixed(1)}
             </span>
           </div>
-          <div style={{ width: '100%', height: 220 }}>
+          <div className="chart-box-sm">
             <ResponsiveContainer>
               <BarChart data={stats.distributions.sumBuckets}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -363,7 +363,7 @@ export function StatisticsPage({
             </h3>
             <span className="card-subtitle tabular">{t('avgShort')} {stats.summaryMetrics.avgFrame.toFixed(2)}</span>
           </div>
-          <div style={{ width: '100%', height: 220 }}>
+          <div className="chart-box-sm">
             <ResponsiveContainer>
               <BarChart data={stats.distributions.frameCount}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -383,7 +383,7 @@ export function StatisticsPage({
             </h3>
             <span className="card-subtitle tabular">{t('avgShort')} {stats.summaryMetrics.avgRepeat.toFixed(2)}</span>
           </div>
-          <div style={{ width: '100%', height: 220 }}>
+          <div className="chart-box-sm">
             <ResponsiveContainer>
               <BarChart data={stats.distributions.repeatCount}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -402,7 +402,7 @@ export function StatisticsPage({
               <ConceptLabel concept="primes" label={t('primeDist')} />
             </h3>
           </div>
-          <div style={{ width: '100%', height: 220 }}>
+          <div className="chart-box-sm">
             <ResponsiveContainer>
               <BarChart data={stats.distributions.primeCount}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -421,7 +421,7 @@ export function StatisticsPage({
               <ConceptLabel concept="fibonacci" label={t('fibonacciDist')} />
             </h3>
           </div>
-          <div style={{ width: '100%', height: 220 }}>
+          <div className="chart-box-sm">
             <ResponsiveContainer>
               <BarChart data={stats.distributions.fibonacciCount}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -440,7 +440,7 @@ export function StatisticsPage({
               <ConceptLabel concept="consecutive" label={t('consecDist')} />
             </h3>
           </div>
-          <div style={{ width: '100%', height: 220 }}>
+          <div className="chart-box-sm">
             <ResponsiveContainer>
               <BarChart data={stats.distributions.maxConsecutive}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />

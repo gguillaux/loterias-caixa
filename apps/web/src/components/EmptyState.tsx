@@ -16,17 +16,7 @@ export function EmptyState({ syncing, onSyncRecent, onSyncFull, onOpenDocs }: Em
       <h2 style={{ margin: 0 }}>{t('emptyTitle')}</h2>
       <p>{t('emptyDesc')}</p>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-          gap: 10,
-          width: '100%',
-          maxWidth: 680,
-          textAlign: 'left',
-          margin: '4px 0 6px',
-        }}
-      >
+      <div className="onboarding-grid">
         <div
           style={{
             padding: '10px 12px',
