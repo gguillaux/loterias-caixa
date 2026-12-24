@@ -240,6 +240,10 @@ export function App() {
       }
       if (result.cancelled) {
         showToast(t('syncCancelled'));
+      } else if (result.usedStaticFallback) {
+        showToast(t('syncDoneCached'));
+      } else if ((result.skippedCount ?? 0) > 0) {
+        showToast(t('syncDonePartial').replace('{count}', String(result.skippedCount)));
       } else {
         showToast(t('syncDone'));
       }

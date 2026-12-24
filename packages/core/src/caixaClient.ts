@@ -218,6 +218,7 @@ async function fetchWithRetry(
   fetchJson: FetchJsonFn,
   signal?: AbortSignal,
   maxRetries = 3,
+  retryBaseDelayMs = 300,
 ): Promise<unknown> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -239,7 +240,8 @@ async function fetchWithRetry(
         throw err;
       }
       if (attempt < maxRetries) {
-        const backoff = Math.min(4000, 300 * 2 ** attempt) + Math.floor(Math.random() * 150);
+        const backoff =
+          Math.min(8000, retryBaseDelayMs * 2 ** attempt) + Math.floor(Math.random() * 150);
         await delay(backoff, signal);
       }
     }
@@ -271,9 +273,13 @@ export async function fetchDraw(
 export interface FetchRangeOptions {
   concurrency?: number;
   batchSize?: number;
+  batchDelayMs?: number;
+  retryBaseDelayMs?: number;
+  skipFailed?: boolean;
   fetchJson?: FetchJsonFn;
   signal?: AbortSignal;
   onBatch?: (draws: Draw[], completed: number, total: number) => Promise<void> | void;
+  onError?: (concurso: number, err: unknown) => void;
   maxRetries?: number;
 }
 
@@ -289,9 +295,13 @@ export async function fetchConcursoList(
   const {
     concurrency = 6,
     batchSize = 20,
+    batchDelayMs = 0,
+    retryBaseDelayMs = 300,
+    skipFailed = false,
     fetchJson = defaultFetchJson,
     signal,
     onBatch,
+    onError,
     maxRetries = 3,
   } = options;
 
@@ -317,19 +327,30 @@ export async function fetchConcursoList(
         const concurso = chunk[idx];
         if (concurso === undefined) continue;
         const url = buildCaixaUrl(game, concurso);
-        const raw = await fetchWithRetry(url, fetchJson, signal, maxRetries);
-        const draw = parseCaixaDraw(game, raw);
-        batchResults.push(draw);
+        try {
+          const raw = await fetchWithRetry(url, fetchJson, signal, maxRetries, retryBaseDelayMs);
+          const draw = parseCaixaDraw(game, raw);
+          batchResults.push(draw);
+        } catch (err) {
+          if (isAbortError(err) || signal?.aborted || !skipFailed) {
+            throw err;
+          }
+          onError?.(concurso, err);
+        }
       }
     });
 
     await Promise.all(workers);
     batchResults.sort((a, b) => a.concurso - b.concurso);
     collected.push(...batchResults);
-    completed += batchResults.length;
+    completed += chunk.length;
 
     if (onBatch) {
       await onBatch(batchResults, completed, total);
+    }
+
+    if (batchDelayMs > 0 && i + batchSize < total) {
+      await delay(batchDelayMs, signal);
     }
   }
 

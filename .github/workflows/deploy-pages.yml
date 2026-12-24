@@ -3,7 +3,15 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: ['master']
+  schedule:
+    # Twice daily incremental sync (00:00 and 12:00 BRT)
+    - cron: '0 3,15 * * *'
   workflow_dispatch:
+    inputs:
+      max_fetch:
+        description: 'Max new/backfill draws to fetch per game'
+        required: false
+        default: '300'
 
 permissions:
   contents: read
@@ -31,6 +39,14 @@ jobs:
         id: pages
         uses: actions/configure-pages@v5
 
+      - name: Restore incremental static data cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/loterias-data
+          key: loterias-static-data-${{ github.run_id }}
+          restore-keys: |
+            loterias-static-data-
+
       - name: Install dependencies
         run: npm ci
 
@@ -44,6 +60,18 @@ jobs:
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
         run: npm run build -w @loterias/web
+
+      - name: Sync incremental static lottery data
+        env:
+          MAX_FETCH: ${{ inputs.max_fetch || (github.event_name == 'schedule' && '600' || '250') }}
+          SEED_URL: ${{ steps.pages.outputs.origin }}${{ steps.pages.outputs.base_path }}/data
+        run: |
+          node scripts/sync-static-data.mjs \
+            --out-dir .cache/loterias-data \
+            --seed-url "$SEED_URL" \
+            --max-fetch "$MAX_FETCH"
+          mkdir -p apps/web/dist/data
+          cp -r .cache/loterias-data/. apps/web/dist/data/
 
       - name: Add .nojekyll
         run: touch apps/web/dist/.nojekyll

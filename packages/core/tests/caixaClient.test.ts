@@ -201,4 +201,52 @@ describe('fetchDrawRange', () => {
     expect(first.nextDate).toBeNull();
     expect(first.prizeTiers.map((t) => t.hits)).toEqual([6, 5, 4]);
   });
+
+  it('skips failed draws when skipFailed is enabled and calls onError', async () => {
+    const mockFetch = vi.fn(async (url: string) => {
+      const concurso = Number(url.split('/').pop());
+      if (concurso === 2) {
+        throw new CaixaApiError('Transient failure', 503, url);
+      }
+      return {
+        numero: concurso,
+        dataApuracao: '01/01/2026',
+        dataProximoConcurso: '',
+        listaDezenas: Array.from({ length: 15 }, (_, i) => String(i + 1).padStart(2, '0')),
+        dezenasSorteadasOrdemSorteio: Array.from({ length: 15 }, (_, i) => String(i + 1).padStart(2, '0')),
+        acumulado: false,
+        listaRateioPremio: [],
+      };
+    });
+
+    const failed: number[] = [];
+    const draws = await fetchDrawRange('lotofacil', 1, 3, {
+      concurrency: 2,
+      batchSize: 3,
+      maxRetries: 1,
+      retryBaseDelayMs: 1,
+      skipFailed: true,
+      fetchJson: mockFetch,
+      onError: (concurso) => failed.push(concurso),
+    });
+
+    expect(draws.map((d) => d.concurso)).toEqual([1, 3]);
+    expect(failed).toEqual([2]);
+  });
+
+  it('still propagates AbortError immediately even when skipFailed is enabled', async () => {
+    const ac = new AbortController();
+    const mockFetch = vi.fn(async () => {
+      ac.abort();
+      throw new DOMException('Aborted', 'AbortError');
+    });
+
+    await expect(
+      fetchDrawRange('lotofacil', 1, 2, {
+        skipFailed: true,
+        signal: ac.signal,
+        fetchJson: mockFetch,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
 });
