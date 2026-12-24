@@ -368,7 +368,7 @@ export function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <img src="/favicon.svg" alt="" className="brand-icon" />
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="brand-icon" />
           <div>
             <div className="brand-title">{t('appTitle')}</div>
             <div className="brand-subtitle">{t('appSubtitle')}</div>

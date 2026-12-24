@@ -2,7 +2,16 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+function normalizeBase(raw?: string): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed || trimmed === '/') return '/';
+  return `/${trimmed.replace(/^\/+|\/+$/g, '')}/`;
+}
+
+const base = normalizeBase(process.env.VITE_BASE_PATH);
+
 export default defineConfig({
+  base,
   plugins: [
     react(),
     {
@@ -34,8 +43,8 @@ export default defineConfig({
         background_color: '#0b1020',
         display: 'standalone',
         orientation: 'any',
-        start_url: '/',
-        scope: '/',
+        start_url: base,
+        scope: base,
         lang: 'pt-BR',
         icons: [
           {
