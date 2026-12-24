@@ -74,6 +74,39 @@ async function fetchJsonWithTimeout(url, signal, timeoutMs = 15_000) {
   }
 }
 
+let preferMirror = false;
+
+function toMirrorUrl(caixaUrl) {
+  const match = /\/portaldeloterias\/api\/(lotofacil|lotomania|megasena)(?:\/(\d+))?$/.exec(caixaUrl);
+  if (!match) return null;
+  const [, game, concurso] = match;
+  return `https://api.guidi.dev.br/loteria/${game}/${concurso ?? 'ultimo'}`;
+}
+
+async function fetchCaixaWithMirrorFallback(url, signal) {
+  const mirrorUrl = toMirrorUrl(url);
+  if (preferMirror && mirrorUrl) {
+    return fetchJsonWithTimeout(mirrorUrl, signal);
+  }
+  try {
+    return await fetchJsonWithTimeout(url, signal);
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    const isBlockedOrTransient =
+      err?.status === 403 || err?.status === 429 || err?.status === undefined;
+    if (isBlockedOrTransient && mirrorUrl) {
+      if (err?.status === 403 && !preferMirror) {
+        preferMirror = true;
+        console.log(
+          '[source] Caixa API returned HTTP 403 from this runner; switching to official-schema mirror (api.guidi.dev.br)',
+        );
+      }
+      return fetchJsonWithTimeout(mirrorUrl, signal);
+    }
+    throw err;
+  }
+}
+
 async function readJsonIfExists(filePath) {
   try {
     const text = await fs.readFile(filePath, 'utf-8');
@@ -212,7 +245,7 @@ async function main() {
 
     let latest = null;
     try {
-      latest = await fetchLatestDraw(game, fetchJsonWithTimeout);
+      latest = await fetchLatestDraw(game, fetchCaixaWithMirrorFallback);
       drawsMap.set(latest.concurso, latest);
     } catch (err) {
       console.warn(`[${game}] Failed to fetch latest draw from Caixa: ${err.message}`);
@@ -248,7 +281,7 @@ async function main() {
           maxRetries: 4,
           retryBaseDelayMs: 600,
           skipFailed: true,
-          fetchJson: fetchJsonWithTimeout,
+          fetchJson: fetchCaixaWithMirrorFallback,
           onError: (concurso, err) => {
             skippedCount++;
             console.warn(`[${game}] Skipped #${concurso}: ${err?.message ?? err}`);
@@ -318,6 +351,15 @@ async function main() {
     console.log(
       `[${game}] Saved ${allDraws.length} draws (was ${localStartCount}, +${fetchedCount} fetched, ${skippedCount} skipped, ${chunksWritten} chunk(s) written)`,
     );
+  }
+
+  if (
+    Object.keys(nextManifest.games).length === 0 &&
+    localManifest?.games &&
+    Object.keys(localManifest.games).length > 0
+  ) {
+    console.warn('[sync-static-data] Preserving previous non-empty manifest.json');
+    return;
   }
 
   await fs.writeFile(
