@@ -80,8 +80,10 @@ export function checkBetAgainstHistory(
 export function parseBetsCsv(
   game: GameId,
   csvText: string,
+  options?: { strictBetSize?: boolean },
 ): Array<{ name: string; numbers: number[] }> {
   const cfg = getGameConfig(game);
+  const minRequired = options?.strictBetSize ? cfg.minBetSize : Math.min(5, cfg.minBetSize);
   const lines = csvText.split(/\r?\n/);
   const parsed: Array<{ name: string; numbers: number[] }> = [];
 
@@ -117,7 +119,7 @@ export function parseBetsCsv(
       ),
     ).sort((a, b) => a - b);
 
-    if (validNums.length >= Math.min(5, cfg.minBetSize)) {
+    if (validNums.length >= minRequired && validNums.length <= cfg.maxBetSize) {
       parsed.push({ name, numbers: validNums });
       autoIdx++;
     }

@@ -49,6 +49,7 @@ export function LotteryGrid({ game, cells, onSelect, ariaLabel }: LotteryGridPro
         if (cell?.selected) classNames.push('selected');
         if (cell?.locked) classNames.push('locked');
         if (cell?.excluded) classNames.push('excluded');
+        if ((cell?.heat ?? 0) >= 0.58 && !cell?.excluded) classNames.push('high-heat');
 
         return (
           <button

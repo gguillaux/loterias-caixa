@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { DatabaseSnapshot, Draw, GameId, SavedBet } from '@loterias/core';
+import { getGameConfig, type DatabaseSnapshot, type Draw, type GameId, type PrizeTier, type SavedBet } from '@loterias/core';
 
 interface MetaRecord {
   key: string;
@@ -115,6 +115,11 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
   await db.put('meta', { key, value });
 }
 
+export async function deleteMeta(key: string): Promise<void> {
+  const db = await getDb();
+  await db.delete('meta', key);
+}
+
 export async function exportDatabaseSnapshot(): Promise<DatabaseSnapshot> {
   const db = await getDb();
   const [draws, savedBets] = await Promise.all([db.getAll('draws'), db.getAll('saved_bets')]);
@@ -123,6 +128,100 @@ export async function exportDatabaseSnapshot(): Promise<DatabaseSnapshot> {
     exportedAt: new Date().toISOString(),
     draws,
     savedBets,
+  };
+}
+
+function isValidGame(value: unknown): value is GameId {
+  return value === 'lotofacil' || value === 'lotomania';
+}
+
+function toSafeNonNegNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+function sanitizeNumberArray(raw: unknown, game: GameId): number[] {
+  if (!Array.isArray(raw)) return [];
+  const cfg = getGameConfig(game);
+  const valid = new Set<number>();
+  for (const item of raw) {
+    if (typeof item === 'number' && Number.isInteger(item) && item >= cfg.minNumber && item <= cfg.maxNumber) {
+      valid.add(item);
+    }
+  }
+  return Array.from(valid).sort((a, b) => a - b);
+}
+
+function sanitizePrizeTiers(raw: unknown): PrizeTier[] {
+  if (!Array.isArray(raw)) return [];
+  const tiers: PrizeTier[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const rec = entry as Record<string, unknown>;
+    tiers.push({
+      faixa: typeof rec.faixa === 'number' && Number.isInteger(rec.faixa) && rec.faixa > 0 ? rec.faixa : i + 1,
+      description: typeof rec.description === 'string' ? rec.description : '',
+      hits: typeof rec.hits === 'number' && Number.isInteger(rec.hits) && rec.hits >= 0 ? rec.hits : null,
+      winners: Math.trunc(toSafeNonNegNumber(rec.winners)),
+      prize: toSafeNonNegNumber(rec.prize),
+    });
+  }
+  return tiers;
+}
+
+function sanitizeImportedDraw(raw: unknown): Draw | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  if (!isValidGame(rec.game)) return null;
+  if (typeof rec.concurso !== 'number' || !Number.isInteger(rec.concurso) || rec.concurso < 1) return null;
+  if (typeof rec.date !== 'string' || rec.date.trim().length === 0) return null;
+
+  const cfg = getGameConfig(rec.game);
+  const numbers = sanitizeNumberArray(rec.numbers, rec.game);
+  if (numbers.length !== cfg.drawSize) return null;
+
+  const rawOrder = sanitizeNumberArray(rec.drawOrder, rec.game);
+  const drawOrder =
+    Array.isArray(rec.drawOrder) &&
+    rec.drawOrder.length === cfg.drawSize &&
+    rawOrder.length === cfg.drawSize
+      ? (rec.drawOrder as number[])
+      : [...numbers];
+
+  return {
+    game: rec.game,
+    concurso: rec.concurso,
+    date: rec.date.trim(),
+    nextDate: typeof rec.nextDate === 'string' && rec.nextDate.trim().length > 0 ? rec.nextDate.trim() : null,
+    numbers,
+    drawOrder,
+    accumulated: Boolean(rec.accumulated),
+    totalCollected: toSafeNonNegNumber(rec.totalCollected),
+    estimatedNextPrize: toSafeNonNegNumber(rec.estimatedNextPrize),
+    accumulatedNextPrize: toSafeNonNegNumber(rec.accumulatedNextPrize),
+    prizeTiers: sanitizePrizeTiers(rec.prizeTiers),
+    location: typeof rec.location === 'string' ? rec.location : '',
+  };
+}
+
+function sanitizeImportedBet(raw: unknown): SavedBet | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  if (typeof rec.id !== 'string' || rec.id.trim().length === 0) return null;
+  if (!isValidGame(rec.game)) return null;
+
+  const numbers = sanitizeNumberArray(rec.numbers, rec.game);
+  if (numbers.length === 0) return null;
+
+  return {
+    id: rec.id.trim(),
+    game: rec.game,
+    name: typeof rec.name === 'string' && rec.name.trim().length > 0 ? rec.name.trim() : 'Aposta',
+    numbers,
+    createdAt:
+      typeof rec.createdAt === 'string' && rec.createdAt.trim().length > 0
+        ? rec.createdAt
+        : new Date().toISOString(),
   };
 }
 
@@ -143,14 +242,10 @@ export async function importDatabaseSnapshot(snapshot: unknown): Promise<{
 
   if (draws.length > 0) {
     const tx = db.transaction('draws', 'readwrite');
-    for (const d of draws) {
-      if (
-        d &&
-        (d.game === 'lotofacil' || d.game === 'lotomania') &&
-        typeof d.concurso === 'number' &&
-        Array.isArray(d.numbers)
-      ) {
-        await tx.store.put(d);
+    for (const raw of draws) {
+      const sanitized = sanitizeImportedDraw(raw);
+      if (sanitized) {
+        await tx.store.put(sanitized);
         drawsImported++;
       }
     }
@@ -159,14 +254,10 @@ export async function importDatabaseSnapshot(snapshot: unknown): Promise<{
 
   if (savedBets.length > 0) {
     const tx = db.transaction('saved_bets', 'readwrite');
-    for (const b of savedBets) {
-      if (
-        b &&
-        typeof b.id === 'string' &&
-        (b.game === 'lotofacil' || b.game === 'lotomania') &&
-        Array.isArray(b.numbers)
-      ) {
-        await tx.store.put(b);
+    for (const raw of savedBets) {
+      const sanitized = sanitizeImportedBet(raw);
+      if (sanitized) {
+        await tx.store.put(sanitized);
         betsImported++;
       }
     }

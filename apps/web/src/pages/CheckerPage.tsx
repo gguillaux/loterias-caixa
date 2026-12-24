@@ -24,6 +24,7 @@ interface CheckerPageProps {
   onSaveBet: (name: string, numbers: number[]) => void;
   onImportBets: (bets: Array<{ name: string; numbers: number[] }>) => void;
   onDeleteBet: (id: string) => void;
+  onNotify: (msg: string) => void;
 }
 
 export function CheckerPage({
@@ -35,6 +36,7 @@ export function CheckerPage({
   onSaveBet,
   onImportBets,
   onDeleteBet,
+  onNotify,
 }: CheckerPageProps) {
   const { t, formatDate } = useI18n();
   const cfg = getGameConfig(game);
@@ -97,9 +99,11 @@ export function CheckerPage({
   const handleImportCsv = async () => {
     const file = await openTextFile('.csv,.txt', [{ name: 'CSV', extensions: ['csv', 'txt'] }]);
     if (!file) return;
-    const parsed = parseBetsCsv(game, file.content);
+    const parsed = parseBetsCsv(game, file.content, { strictBetSize: true });
     if (parsed.length > 0) {
       onImportBets(parsed);
+    } else {
+      onNotify(t('csvNoValidBets'));
     }
   };
 
@@ -293,6 +297,12 @@ export function CheckerPage({
               const latestHits = latestDraw
                 ? bet.numbers.filter((n) => latestSet.has(n)).length
                 : null;
+              const betComplete =
+                bet.numbers.length >= cfg.minBetSize && bet.numbers.length <= cfg.maxBetSize;
+              const isWinningLatest =
+                latestHits !== null &&
+                cfg.prizeHits.includes(latestHits) &&
+                (latestHits !== 0 || betComplete);
               return (
                 <div
                   key={bet.id}
@@ -309,8 +319,13 @@ export function CheckerPage({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <strong>{bet.name}</strong>
+                      {!betComplete && (
+                        <span className="badge badge-warning tabular">
+                          {bet.numbers.length}/{cfg.minBetSize}
+                        </span>
+                      )}
                       {latestHits !== null && (
-                        <span className={`badge tabular ${cfg.prizeHits.includes(latestHits) ? 'badge-success' : ''}`}>
+                        <span className={`badge tabular ${isWinningLatest ? 'badge-success' : ''}`}>
                           #{latestDraw?.concurso}: {latestHits} {t('hits')}
                         </span>
                       )}

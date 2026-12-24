@@ -127,4 +127,24 @@ describe('computeStats', () => {
     const followersOf1 = report.transitionTopNext[1] ?? [];
     expect(followersOf1.every((n) => n <= 15)).toBe(true);
   });
+
+  it('tracks leadGap in secondary contiguous blocks and avoids zero overdueRatio', () => {
+    const draws = [
+      makeDraw('lotofacil', 1, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
+      makeDraw('lotofacil', 2, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
+      // Second contiguous block: 100..103 where number 1 only appears at 103 (leadGap = 3)
+      makeDraw('lotofacil', 100, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+      makeDraw('lotofacil', 101, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+      makeDraw('lotofacil', 102, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+      makeDraw('lotofacil', 103, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
+    ];
+    const report = computeStats('lotofacil', draws, 'all');
+    const num1 = report.numberStats.find((s) => s.number === 1)!;
+    expect(num1.maxGap).toBe(3);
+
+    // Number 16 appeared in 100..102 (meanGap=0) and is absent in 103 (currentDelay=1)
+    const num16 = report.numberStats.find((s) => s.number === 16)!;
+    expect(num16.currentDelay).toBe(1);
+    expect(num16.overdueRatio).toBeGreaterThan(0);
+  });
 });

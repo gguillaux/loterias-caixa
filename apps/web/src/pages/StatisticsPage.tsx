@@ -37,7 +37,7 @@ export function StatisticsPage({
   onSyncRecent,
   onSyncFull,
 }: StatisticsPageProps) {
-  const { t, formatPercent } = useI18n();
+  const { t, locale, formatPercent } = useI18n();
   const [mode, setMode] = useState<HeatmapMode>('frequency');
   const [selectedNum, setSelectedNum] = useState<number>(game === 'lotofacil' ? 1 : 0);
 
@@ -119,7 +119,10 @@ export function StatisticsPage({
             ))}
           </div>
           <span className="badge tabular">
-            {stats.totalDraws.toLocaleString()} {t('draws')}
+            {stats.totalDraws.toLocaleString(locale)} {t('draws')}
+          </span>
+          <span className="badge tabular">
+            {t('varianceLabel')}: {stats.summaryMetrics.avgVariance.toFixed(1)}
           </span>
         </div>
 
@@ -180,7 +183,11 @@ export function StatisticsPage({
                     : ''
               }`}
             >
-              {selectedStat.status.toUpperCase()}
+              {selectedStat.status === 'hot'
+                ? t('statusHot')
+                : selectedStat.status === 'cold'
+                  ? t('statusCold')
+                  : t('statusNeutral')}
             </span>
           </div>
 
@@ -208,7 +215,9 @@ export function StatisticsPage({
               <div className="kpi-value tabular" style={{ fontSize: '1.2rem' }}>
                 {selectedStat.maxGap}
               </div>
-              <div className="kpi-sub tabular">ratio {selectedStat.overdueRatio.toFixed(2)}x</div>
+              <div className="kpi-sub tabular">
+                {t('ratioLabel')} {selectedStat.overdueRatio.toFixed(2)}x
+              </div>
             </div>
           </div>
 
@@ -273,7 +282,7 @@ export function StatisticsPage({
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">{t('oddEvenDist')}</h3>
-            <span className="card-subtitle tabular">avg {stats.summaryMetrics.avgOdd.toFixed(2)}</span>
+            <span className="card-subtitle tabular">{t('avgShort')} {stats.summaryMetrics.avgOdd.toFixed(2)}</span>
           </div>
           <div style={{ width: '100%', height: 220 }}>
             <ResponsiveContainer>
@@ -292,7 +301,7 @@ export function StatisticsPage({
           <div className="card-header">
             <h3 className="card-title">{t('sumDist')}</h3>
             <span className="card-subtitle tabular">
-              avg {stats.summaryMetrics.avgSum.toFixed(1)} ± {stats.summaryMetrics.stdSum.toFixed(1)}
+              {t('avgShort')} {stats.summaryMetrics.avgSum.toFixed(1)} ± {stats.summaryMetrics.stdSum.toFixed(1)}
             </span>
           </div>
           <div style={{ width: '100%', height: 220 }}>
@@ -311,7 +320,7 @@ export function StatisticsPage({
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">{t('frameDist')}</h3>
-            <span className="card-subtitle tabular">avg {stats.summaryMetrics.avgFrame.toFixed(2)}</span>
+            <span className="card-subtitle tabular">{t('avgShort')} {stats.summaryMetrics.avgFrame.toFixed(2)}</span>
           </div>
           <div style={{ width: '100%', height: 220 }}>
             <ResponsiveContainer>
@@ -329,7 +338,7 @@ export function StatisticsPage({
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">{t('repeatDist')}</h3>
-            <span className="card-subtitle tabular">avg {stats.summaryMetrics.avgRepeat.toFixed(2)}</span>
+            <span className="card-subtitle tabular">{t('avgShort')} {stats.summaryMetrics.avgRepeat.toFixed(2)}</span>
           </div>
           <div style={{ width: '100%', height: 220 }}>
             <ResponsiveContainer>
@@ -339,6 +348,57 @@ export function StatisticsPage({
                 <YAxis stroke="var(--text-muted)" fontSize={11} />
                 <Tooltip contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10 }} />
                 <Bar dataKey="count" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-header">
+            <h3 className="card-title">{t('primeDist')}</h3>
+          </div>
+          <div style={{ width: '100%', height: 220 }}>
+            <ResponsiveContainer>
+              <BarChart data={stats.distributions.primeCount}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} />
+                <YAxis stroke="var(--text-muted)" fontSize={11} />
+                <Tooltip contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10 }} />
+                <Bar dataKey="count" fill="#a855f7" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-header">
+            <h3 className="card-title">{t('fibonacciDist')}</h3>
+          </div>
+          <div style={{ width: '100%', height: 220 }}>
+            <ResponsiveContainer>
+              <BarChart data={stats.distributions.fibonacciCount}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} />
+                <YAxis stroke="var(--text-muted)" fontSize={11} />
+                <Tooltip contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10 }} />
+                <Bar dataKey="count" fill="#14b8a6" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-header">
+            <h3 className="card-title">{t('consecDist')}</h3>
+          </div>
+          <div style={{ width: '100%', height: 220 }}>
+            <ResponsiveContainer>
+              <BarChart data={stats.distributions.maxConsecutive}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} />
+                <YAxis stroke="var(--text-muted)" fontSize={11} />
+                <Tooltip contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10 }} />
+                <Bar dataKey="count" fill="#ec4899" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

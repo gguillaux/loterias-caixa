@@ -1,4 +1,4 @@
-import { formatNumber, getGameConfig, type Draw, type GameId, type StatsReport } from '@loterias/core';
+import { formatNumber, getGameConfig, type Draw, type GameId } from '@loterias/core';
 import { Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -18,7 +18,6 @@ import { useI18n } from '../i18n/I18nContext';
 interface HistoryPageProps {
   game: GameId;
   draws: Draw[];
-  stats: StatsReport | null;
   syncing: boolean;
   onSyncRecent: () => void;
   onSyncFull: () => void;
@@ -35,7 +34,7 @@ export function HistoryPage({
   onSyncRecent,
   onSyncFull,
 }: HistoryPageProps) {
-  const { t, formatCurrency, formatDate } = useI18n();
+  const { t, locale, formatCurrency, formatDate } = useI18n();
   const cfg = getGameConfig(game);
   const [query, setQuery] = useState('');
   const [searchMode, setSearchMode] = useState<SearchMode>('all');
@@ -81,7 +80,11 @@ export function HistoryPage({
     // Auto mode: avoid accidental substring hits (e.g. "12" matching every December date)
     if (q.startsWith('#')) {
       const drawTarget = q.slice(1).trim();
-      return drawTarget ? reversed.filter((d) => String(d.concurso) === drawTarget) : reversed;
+      if (!drawTarget) return reversed;
+      const numTarget = /^\d+$/.test(drawTarget) ? Number.parseInt(drawTarget, 10) : NaN;
+      return reversed.filter((d) =>
+        !Number.isNaN(numTarget) ? d.concurso === numTarget : String(d.concurso) === drawTarget,
+      );
     }
     if (q.includes('/') || q.includes('-')) {
       return reversed.filter((d) => formatDate(d.date).includes(q) || d.date.includes(q));
@@ -93,9 +96,9 @@ export function HistoryPage({
     if (tokens.length === 1 && !Number.isNaN(tokens[0]!)) {
       const val = tokens[0]!;
       if (val > cfg.maxNumber) {
-        return reversed.filter((d) => String(d.concurso).includes(q));
+        return reversed.filter((d) => String(d.concurso).includes(String(val)));
       }
-      return reversed.filter((d) => String(d.concurso) === String(val) || d.numbers.includes(val));
+      return reversed.filter((d) => d.concurso === val || d.numbers.includes(val));
     }
     return reversed.filter(matchByDateOrDraw);
   }, [reversed, query, searchMode, formatDate, cfg.maxNumber]);
@@ -221,7 +224,7 @@ export function HistoryPage({
               </button>
             </div>
             <span className="badge tabular">
-              {filtered.length.toLocaleString()} {t('draws')}
+              {filtered.length.toLocaleString(locale)} {t('draws')}
             </span>
           </div>
         </div>

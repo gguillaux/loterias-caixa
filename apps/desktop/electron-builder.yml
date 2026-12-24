@@ -10,6 +10,7 @@ files:
       - '**/*'
   - package.json
 linux:
+  icon: ../web/public/pwa-512x512.png
   target:
     - AppImage
     - deb

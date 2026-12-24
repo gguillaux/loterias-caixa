@@ -120,4 +120,15 @@ describe('CSV and manual parsing', () => {
   it('parses freeform number input preserving Lotomania 00', () => {
     expect(parseNumberInput('lotomania', '00 05, 99; 105 - 00')).toEqual([0, 5, 99]);
   });
+
+  it('rejects incomplete rows when strictBetSize is enabled', () => {
+    const csv = [
+      'Short,01,02,03,04,05,06',
+      'Full,' + Array.from({ length: 15 }, (_, i) => String(i + 1).padStart(2, '0')).join(','),
+    ].join('\n');
+
+    expect(parseBetsCsv('lotofacil', csv, { strictBetSize: true })).toHaveLength(1);
+    expect(parseBetsCsv('lotofacil', csv, { strictBetSize: true })[0]?.name).toBe('Full');
+    expect(parseBetsCsv('lotomania', csv, { strictBetSize: true })).toHaveLength(0);
+  });
 });

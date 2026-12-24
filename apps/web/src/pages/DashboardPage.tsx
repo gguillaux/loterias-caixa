@@ -1,5 +1,5 @@
 import { formatNumber, type Draw, type GameId, type StatsReport } from '@loterias/core';
-import { Download, Flame, Hourglass, RefreshCw, Upload } from 'lucide-react';
+import { Download, Flame, Hourglass, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState';
 import { useI18n } from '../i18n/I18nContext';
 
@@ -14,6 +14,7 @@ interface DashboardPageProps {
   onSyncFull: () => void;
   onExportJson: () => void;
   onImportJson: () => void;
+  onClearCache: () => void;
 }
 
 export function DashboardPage({
@@ -26,8 +27,9 @@ export function DashboardPage({
   onSyncFull,
   onExportJson,
   onImportJson,
+  onClearCache,
 }: DashboardPageProps) {
-  const { t, formatCurrency, formatDate, formatPercent } = useI18n();
+  const { t, locale, formatCurrency, formatDate, formatPercent } = useI18n();
 
   if (draws.length === 0) {
     return (
@@ -98,7 +100,7 @@ export function DashboardPage({
           <div>
             <div className="kpi-label">{t('lastSyncLabel')}</div>
             <div className="kpi-value tabular" style={{ fontSize: '1.05rem', marginTop: 4 }}>
-              {lastSyncIso ? new Date(lastSyncIso).toLocaleString() : '—'}
+              {lastSyncIso ? new Date(lastSyncIso).toLocaleString(locale) : '—'}
             </div>
           </div>
         </div>
@@ -108,9 +110,9 @@ export function DashboardPage({
       <section className="grid-4">
         <div className="card">
           <div className="kpi-label">{t('drawsSynced')}</div>
-          <div className="kpi-value tabular">{draws.length.toLocaleString()}</div>
+          <div className="kpi-value tabular">{draws.length.toLocaleString(locale)}</div>
           <div className="kpi-sub">
-            {totalKnown > 0 ? `/ ${totalKnown.toLocaleString()}` : ''}
+            {totalKnown > 0 ? `/ ${totalKnown.toLocaleString(locale)}` : ''}
           </div>
         </div>
 
@@ -145,11 +147,11 @@ export function DashboardPage({
 
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div className="kpi-label" style={{ marginBottom: 0 }}>
-            Backup / Sync
+            {t('backupSyncTitle')}
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-sm" onClick={onSyncRecent} disabled={syncing}>
-              <RefreshCw size={13} />
+              <RefreshCw size={13} className={syncing ? 'spin' : undefined} />
               {t('syncRecent')}
             </button>
             <button type="button" className="btn btn-sm" onClick={onSyncFull} disabled={syncing}>
@@ -158,11 +160,15 @@ export function DashboardPage({
             </button>
             <button type="button" className="btn btn-sm" onClick={onExportJson}>
               <Download size={13} />
-              JSON
+              {t('exportSnapshot')}
             </button>
             <button type="button" className="btn btn-sm" onClick={onImportJson}>
               <Upload size={13} />
-              JSON
+              {t('importSnapshot')}
+            </button>
+            <button type="button" className="btn btn-sm btn-danger" onClick={onClearCache} disabled={syncing}>
+              <Trash2 size={13} />
+              {t('clearCache')}
             </button>
           </div>
         </div>
@@ -186,8 +192,8 @@ export function DashboardPage({
               <tbody className="tabular">
                 {latest.prizeTiers.map((tier) => (
                   <tr key={tier.faixa}>
-                    <td>{tier.description || `Faixa ${tier.faixa}`}</td>
-                    <td>{tier.winners.toLocaleString()}</td>
+                    <td>{tier.description || t('tierFallback').replace('{faixa}', String(tier.faixa))}</td>
+                    <td>{tier.winners.toLocaleString(locale)}</td>
                     <td>{tier.prize > 0 ? formatCurrency(tier.prize) : '—'}</td>
                   </tr>
                 ))}
@@ -255,7 +261,7 @@ export function DashboardPage({
                       {item.currentDelay} {t('draws')}
                     </div>
                     <div style={{ color: 'var(--text-muted)' }}>
-                      avg {item.meanGap.toFixed(1)}
+                      {t('avgShort')} {item.meanGap.toFixed(1)}
                     </div>
                   </div>
                 </div>

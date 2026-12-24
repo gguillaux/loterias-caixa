@@ -133,4 +133,30 @@ describe('runWalkForwardBacktest', () => {
     expect(Number.isFinite(bt.modelAvgHits)).toBe(true);
     expect(Number.isFinite(bt.randomAvgHits)).toBe(true);
   });
+
+  it('keeps high overdue score when empirical meanGap is 0 (consecutive hits followed by long delay)', () => {
+    const base = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+    const draws: Draw[] = [];
+    for (let c = 1; c <= 17; c++) {
+      // Number 1 appears ONLY in draws 1 and 2 (gap = 0), then absent for 15 draws
+      const nums = c <= 2 ? [1, ...base.slice(0, 14)] : base;
+      draws.push({
+        game: 'lotofacil',
+        concurso: c,
+        date: '2026-01-01',
+        nextDate: null,
+        numbers: [...nums].sort((a, b) => a - b),
+        drawOrder: nums,
+        accumulated: false,
+        totalCollected: 0,
+        estimatedNextPrize: 0,
+        accumulatedNextPrize: 0,
+        prizeTiers: [],
+        location: 'SP',
+      });
+    }
+    const report = computePrediction('lotofacil', draws, { model: 'overdue' });
+    const num1 = report.numbers.find((n) => n.number === 1)!;
+    expect(num1.factors.overdue).toBeGreaterThan(70);
+  });
 });

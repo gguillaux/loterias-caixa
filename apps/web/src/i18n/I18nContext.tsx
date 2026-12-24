@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { translations, type Locale, type TranslationKey } from './translations';
 
 interface I18nContextValue {
@@ -24,13 +24,16 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   const setLocale = (next: Locale) => {
     setLocaleState(next);
-    document.documentElement.lang = next;
     try {
       localStorage.setItem('loterias_locale', next);
     } catch {
       // ignore storage errors
     }
   };
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const value = useMemo<I18nContextValue>(() => {
     const currencyFmt = new Intl.NumberFormat(locale, {

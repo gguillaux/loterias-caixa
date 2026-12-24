@@ -12,17 +12,14 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from './i18n/I18nContext';
-import { CheckerPage } from './pages/CheckerPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { HistoryPage } from './pages/HistoryPage';
-import { PredictorPage } from './pages/PredictorPage';
-import { StatisticsPage } from './pages/StatisticsPage';
 import { isElectronApp, openTextFile, saveTextFile } from './services/platform';
 import { syncGameDraws, type SyncMode, type SyncProgress } from './services/sync';
 import { analyticsWorker } from './services/workerClient';
 import {
+  clearGameDraws,
+  deleteMeta,
   deleteSavedBet,
   exportDatabaseSnapshot,
   getAllDraws,
@@ -31,6 +28,22 @@ import {
   importDatabaseSnapshot,
   putSavedBet,
 } from './storage/db';
+
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+);
+const StatisticsPage = lazy(() =>
+  import('./pages/StatisticsPage').then((m) => ({ default: m.StatisticsPage })),
+);
+const PredictorPage = lazy(() =>
+  import('./pages/PredictorPage').then((m) => ({ default: m.PredictorPage })),
+);
+const CheckerPage = lazy(() =>
+  import('./pages/CheckerPage').then((m) => ({ default: m.CheckerPage })),
+);
+const HistoryPage = lazy(() =>
+  import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })),
+);
 
 type TabId = 'dashboard' | 'stats' | 'predictor' | 'checker' | 'history';
 
@@ -56,23 +69,49 @@ export function App() {
   const [draws, setDraws] = useState<Draw[]>([]);
   const [savedBets, setSavedBets] = useState<SavedBet[]>([]);
   const [windowSize, setWindowSize] = useState<number | 'all'>('all');
-  const [stats, setStats] = useState<StatsReport | null>(null);
+  const [fullStats, setFullStats] = useState<StatsReport | null>(null);
+  const [windowedStats, setWindowedStats] = useState<StatsReport | null>(null);
   const [latestApiConcurso, setLatestApiConcurso] = useState<number | null>(null);
   const [lastSyncIso, setLastSyncIso] = useState<string | null>(null);
 
   const [syncProgress, setSyncProgress] = useState<SyncProgress | null>(null);
   const syncAbortRef = useRef<AbortController | null>(null);
+  const syncClearTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const activeGameRef = useRef<GameId>(game);
   activeGameRef.current = game;
   const reloadSeqRef = useRef(0);
+
   const [checkerNumbers, setCheckerNumbers] = useState<number[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3200);
+  const clearSyncTimer = useCallback(() => {
+    if (syncClearTimerRef.current !== null) {
+      window.clearTimeout(syncClearTimerRef.current);
+      syncClearTimerRef.current = null;
+    }
   }, []);
+
+  const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast(msg);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+      toastTimerRef.current = null;
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearSyncTimer();
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, [clearSyncTimer]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -118,16 +157,39 @@ export function App() {
     reloadLocalData(game).catch(console.error);
   }, [game, reloadLocalData]);
 
+  // Always compute full-history stats independently for the Dashboard
   useEffect(() => {
     if (draws.length === 0) {
-      setStats(null);
+      setFullStats(null);
+      return;
+    }
+    let active = true;
+    analyticsWorker
+      .computeStats(game, draws, 'all')
+      .then((report) => {
+        if (active) setFullStats(report);
+      })
+      .catch(console.error);
+    return () => {
+      active = false;
+    };
+  }, [game, draws]);
+
+  // Only run a second worker call when Statistics uses a filtered window
+  useEffect(() => {
+    if (draws.length === 0) {
+      setWindowedStats(null);
+      return;
+    }
+    if (windowSize === 'all') {
+      setWindowedStats(null);
       return;
     }
     let active = true;
     analyticsWorker
       .computeStats(game, draws, windowSize)
       .then((report) => {
-        if (active) setStats(report);
+        if (active) setWindowedStats(report);
       })
       .catch(console.error);
     return () => {
@@ -135,12 +197,15 @@ export function App() {
     };
   }, [game, draws, windowSize]);
 
+  const effectiveStats = windowSize === 'all' ? fullStats : windowedStats;
+
   const isSyncing =
     syncProgress !== null &&
     (syncProgress.status === 'fetching_latest' || syncProgress.status === 'syncing');
 
   const handleSync = async (mode: SyncMode) => {
     if (isSyncing) return;
+    clearSyncTimer();
     const ac = new AbortController();
     syncAbortRef.current = ac;
     const targetGame = game;
@@ -170,7 +235,11 @@ export function App() {
       } else {
         showToast(t('syncDone'));
       }
-      setTimeout(() => setSyncProgress(null), 2000);
+      clearSyncTimer();
+      syncClearTimerRef.current = window.setTimeout(() => {
+        setSyncProgress(null);
+        syncClearTimerRef.current = null;
+      }, 2500);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setSyncProgress({
@@ -192,6 +261,11 @@ export function App() {
     syncAbortRef.current?.abort();
   };
 
+  const handleDismissSyncBanner = () => {
+    clearSyncTimer();
+    setSyncProgress(null);
+  };
+
   const handleExportJson = async () => {
     const snap = await exportDatabaseSnapshot();
     const ok = await saveTextFile(
@@ -200,7 +274,7 @@ export function App() {
       'application/json',
       [{ name: 'JSON', extensions: ['json'] }],
     );
-    if (ok) showToast('Backup JSON exportado!');
+    if (ok) showToast(t('backupExported'));
   };
 
   const handleImportJson = async () => {
@@ -210,10 +284,23 @@ export function App() {
       const parsed = JSON.parse(file.content);
       const res = await importDatabaseSnapshot(parsed);
       await reloadLocalData(game);
-      showToast(`Importado: ${res.drawsImported} sorteios, ${res.betsImported} apostas.`);
+      showToast(
+        t('importSummary')
+          .replace('{draws}', String(res.drawsImported))
+          .replace('{bets}', String(res.betsImported)),
+      );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Invalid JSON');
+      showToast(err instanceof Error ? err.message : t('invalidJsonError'));
     }
+  };
+
+  const handleClearCache = async () => {
+    if (isSyncing) return;
+    if (!window.confirm(t('clearCacheConfirm'))) return;
+    await clearGameDraws(game);
+    await Promise.all([deleteMeta(`latest_api_${game}`), deleteMeta(`last_sync_${game}`)]);
+    await reloadLocalData(game);
+    showToast(t('cacheCleared'));
   };
 
   const handleSaveBet = async (name: string, numbers: number[]) => {
@@ -240,7 +327,7 @@ export function App() {
       });
     }
     await reloadLocalData(game);
-    showToast(`${bets.length} apostas importadas!`);
+    showToast(t('betsImported').replace('{count}', String(bets.length)));
   };
 
   const handleDeleteBet = async (id: string) => {
@@ -351,7 +438,7 @@ export function App() {
               disabled={isSyncing}
               onClick={() => handleSync('recent')}
             >
-              <RefreshCw size={14} />
+              <RefreshCw size={14} className={isSyncing ? 'spin' : undefined} />
               {t('syncRecent')}
             </button>
             <button
@@ -376,7 +463,7 @@ export function App() {
 
         {syncProgress && (
           <div className="sync-banner" role="status">
-            <span className="tabular" style={{ fontWeight: 600 }}>
+            <span className="tabular" style={{ fontWeight: 600, flex: syncProgress.status === 'syncing' ? undefined : 1 }}>
               [{syncProgress.game === 'lotofacil' ? 'Lotofácil' : 'Lotomania'}]{' '}
               {syncProgress.status === 'fetching_latest'
                 ? t('fetchingLatest')
@@ -388,7 +475,7 @@ export function App() {
                       ? t('syncCancelled')
                       : `${t('syncError')}: ${syncProgress.message ?? ''}`}
             </span>
-            {syncProgress.status === 'syncing' && (
+            {syncProgress.status === 'syncing' ? (
               <>
                 <div className="progress-track">
                   <div className="progress-fill" style={{ width: `${progressPct}%` }} />
@@ -398,69 +485,78 @@ export function App() {
                   {t('cancel')}
                 </button>
               </>
-            )}
+            ) : syncProgress.status !== 'fetching_latest' ? (
+              <button type="button" className="btn btn-sm" onClick={handleDismissSyncBanner}>
+                <X size={13} />
+                {t('dismiss')}
+              </button>
+            ) : null}
           </div>
         )}
 
         <main className="content">
-          {tab === 'dashboard' && (
-            <DashboardPage
-              game={game}
-              draws={draws}
-              stats={stats}
-              latestApiConcurso={latestApiConcurso}
-              lastSyncIso={lastSyncIso}
-              syncing={isSyncing}
-              onSyncRecent={() => handleSync('recent')}
-              onSyncFull={() => handleSync('full')}
-              onExportJson={handleExportJson}
-              onImportJson={handleImportJson}
-            />
-          )}
-          {tab === 'stats' && (
-            <StatisticsPage
-              game={game}
-              stats={stats}
-              windowSize={windowSize}
-              onWindowChange={setWindowSize}
-              syncing={isSyncing}
-              onSyncRecent={() => handleSync('recent')}
-              onSyncFull={() => handleSync('full')}
-            />
-          )}
-          {tab === 'predictor' && (
-            <PredictorPage
-              game={game}
-              draws={draws}
-              syncing={isSyncing}
-              onSyncRecent={() => handleSync('recent')}
-              onSyncFull={() => handleSync('full')}
-              onSendToChecker={handleSendToChecker}
-              onSaveBet={handleSaveBet}
-            />
-          )}
-          {tab === 'checker' && (
-            <CheckerPage
-              game={game}
-              draws={draws}
-              savedBets={savedBets}
-              selectedNumbers={checkerNumbers}
-              onChangeSelected={setCheckerNumbers}
-              onSaveBet={handleSaveBet}
-              onImportBets={handleImportBets}
-              onDeleteBet={handleDeleteBet}
-            />
-          )}
-          {tab === 'history' && (
-            <HistoryPage
-              game={game}
-              draws={draws}
-              stats={stats}
-              syncing={isSyncing}
-              onSyncRecent={() => handleSync('recent')}
-              onSyncFull={() => handleSync('full')}
-            />
-          )}
+          <Suspense fallback={<div className="card" style={{ padding: 24 }}>...</div>}>
+            {tab === 'dashboard' && (
+              <DashboardPage
+                game={game}
+                draws={draws}
+                stats={fullStats}
+                latestApiConcurso={latestApiConcurso}
+                lastSyncIso={lastSyncIso}
+                syncing={isSyncing}
+                onSyncRecent={() => handleSync('recent')}
+                onSyncFull={() => handleSync('full')}
+                onExportJson={handleExportJson}
+                onImportJson={handleImportJson}
+                onClearCache={handleClearCache}
+              />
+            )}
+            {tab === 'stats' && (
+              <StatisticsPage
+                game={game}
+                stats={effectiveStats}
+                windowSize={windowSize}
+                onWindowChange={setWindowSize}
+                syncing={isSyncing}
+                onSyncRecent={() => handleSync('recent')}
+                onSyncFull={() => handleSync('full')}
+              />
+            )}
+            {tab === 'predictor' && (
+              <PredictorPage
+                game={game}
+                draws={draws}
+                syncing={isSyncing}
+                onSyncRecent={() => handleSync('recent')}
+                onSyncFull={() => handleSync('full')}
+                onSendToChecker={handleSendToChecker}
+                onSaveBet={handleSaveBet}
+                onNotify={showToast}
+              />
+            )}
+            {tab === 'checker' && (
+              <CheckerPage
+                game={game}
+                draws={draws}
+                savedBets={savedBets}
+                selectedNumbers={checkerNumbers}
+                onChangeSelected={setCheckerNumbers}
+                onSaveBet={handleSaveBet}
+                onImportBets={handleImportBets}
+                onDeleteBet={handleDeleteBet}
+                onNotify={showToast}
+              />
+            )}
+            {tab === 'history' && (
+              <HistoryPage
+                game={game}
+                draws={draws}
+                syncing={isSyncing}
+                onSyncRecent={() => handleSync('recent')}
+                onSyncFull={() => handleSync('full')}
+              />
+            )}
+          </Suspense>
         </main>
       </div>
 

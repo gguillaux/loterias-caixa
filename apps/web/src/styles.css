@@ -320,9 +320,30 @@ textarea {
   outline: none;
 }
 
+.btn:focus-visible,
+.grid-cell:focus-visible,
+.nav-item:focus-visible,
+.game-btn:focus-visible,
+.segmented button:focus-visible,
+.input:focus-visible,
+.select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .input:focus,
 .select:focus {
   border-color: var(--accent);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
 }
 
 /* Cards & Grids */
@@ -523,6 +544,11 @@ textarea {
   opacity: 0.38;
   border-color: var(--danger);
   text-decoration: line-through;
+}
+
+.grid-cell.high-heat {
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 .grid-cell-num {

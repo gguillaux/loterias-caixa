@@ -150,8 +150,8 @@ function computeFactorArrays(game: GameId, draws: Draw[], decay: number): Factor
           ? latestConcurso - lastConcurso
           : latestConcurso - lastContiguousStartConcurso + 1;
     const gCount = gapCounts[idx] ?? 0;
-    const meanGap = gCount > 0 ? (gapSums[idx] ?? 0) / gCount : defaultMeanGap;
-    const ratio = meanGap > 0 ? currentDelay / meanGap : 0;
+    const smoothedMeanGap = ((gapSums[idx] ?? 0) + defaultMeanGap) / (gCount + 1);
+    const ratio = smoothedMeanGap > 0 ? currentDelay / smoothedMeanGap : 0;
     overdueRatio[idx] = ratio;
     overdueRaw[idx] = 1 - Math.exp(-ratio);
 
@@ -490,8 +490,8 @@ export function runWalkForwardBacktest(
             ? prevConcurso - lastConcurso
             : prevConcurso - lastContiguousStartConcurso + 1;
         const gCount = gapCounts[i] ?? 0;
-        const meanGap = gCount > 0 ? (gapSums[i] ?? 0) / gCount : defaultMeanGap;
-        overdueRaw[i] = meanGap > 0 ? 1 - Math.exp(-delay / meanGap) : 0;
+        const smoothedMeanGap = ((gapSums[i] ?? 0) + defaultMeanGap) / (gCount + 1);
+        overdueRaw[i] = smoothedMeanGap > 0 ? 1 - Math.exp(-delay / smoothedMeanGap) : 0;
 
         if (isConsecutive) {
           let sumP = 0;

@@ -228,7 +228,7 @@ export function computeStats(
         if (gap > (maxGaps[idx] ?? 0)) {
           maxGaps[idx] = gap;
         }
-      } else if (prevSeenConcurso === -1) {
+      } else {
         const leadGap = draw.concurso - lastContiguousStartConcurso;
         if (leadGap > (maxGaps[idx] ?? 0)) {
           maxGaps[idx] = leadGap;
@@ -335,10 +335,12 @@ export function computeStats(
         : lastConcurso >= lastContiguousStartConcurso
           ? latestConcurso - lastConcurso
           : latestConcurso - lastContiguousStartConcurso + 1;
+    const defaultMeanGap = (1 - expectedFreq) / expectedFreq;
     const gCount = gapCounts[idx] ?? 0;
-    const meanGap = gCount > 0 ? (gapSums[idx] ?? 0) / gCount : (1 - expectedFreq) / expectedFreq;
+    const meanGap = gCount > 0 ? (gapSums[idx] ?? 0) / gCount : defaultMeanGap;
     const maxGap = Math.max(maxGaps[idx] ?? 0, currentDelay);
-    const overdueRatio = meanGap > 0 ? currentDelay / meanGap : 0;
+    const ratioBase = meanGap > 0 ? meanGap : defaultMeanGap;
+    const overdueRatio = ratioBase > 0 ? currentDelay / ratioBase : 0;
 
     const status = zScore >= 1.0 ? 'hot' : zScore <= -1.0 ? 'cold' : 'neutral';
     const recentRow = recentMatrix[idx];

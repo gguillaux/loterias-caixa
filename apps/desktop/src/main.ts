@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron';
+import * as fsSync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
@@ -6,6 +7,17 @@ const ALLOWED_API_PREFIX = 'https://servicebus2.caixa.gov.br/portaldeloterias/ap
 const APP_SCHEME = 'app';
 const APP_HOST = 'loterias';
 const CAIXA_REQUEST_TIMEOUT_MS = 15_000;
+const CSP_HEADER = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "connect-src 'self' https://servicebus2.caixa.gov.br",
+  "font-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'self'",
+].join('; ');
 
 type CaixaIpcResult =
   | { ok: true; data: unknown }
@@ -68,16 +80,31 @@ function registerAppProtocol(): void {
       targetPath = path.join(distDir, 'index.html');
     }
 
-    const data = await fs.readFile(targetPath);
+    let data: Buffer;
+    try {
+      data = await fs.readFile(targetPath);
+    } catch {
+      return new Response('Web app bundle not found. Run npm run build first.', {
+        status: 404,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
     const ext = path.extname(targetPath).toLowerCase();
     const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+    const headers: Record<string, string> = {
+      'Content-Type': contentType,
+      'X-Content-Type-Options': 'nosniff',
+    };
+    if (ext === '.html') {
+      headers['Content-Security-Policy'] = CSP_HEADER;
+    }
 
-    return new Response(data, {
+    return new Response(new Uint8Array(data), {
       status: 200,
-      headers: {
-        'Content-Type': contentType,
-        'X-Content-Type-Options': 'nosniff',
-      },
+      headers,
     });
   });
 }
@@ -194,7 +221,16 @@ function registerIpcHandlers(): void {
   );
 }
 
+function getAppIconPath(): string | undefined {
+  const candidates = [
+    path.join(getWebDistDir(), 'pwa-512x512.png'),
+    path.resolve(__dirname, '../../web/public/pwa-512x512.png'),
+  ];
+  return candidates.find((p) => fsSync.existsSync(p));
+}
+
 function createMainWindow(): void {
+  const icon = getAppIconPath();
   const win = new BrowserWindow({
     width: 1320,
     height: 860,
@@ -203,6 +239,7 @@ function createMainWindow(): void {
     title: 'Loterias Caixa Analytics',
     backgroundColor: '#0b1020',
     autoHideMenuBar: true,
+    ...(icon ? { icon } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

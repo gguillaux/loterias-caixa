@@ -11,12 +11,14 @@ import {
   type PredictionReport,
 } from '@loterias/core';
 import { AlertTriangle, BookmarkPlus, CheckCircle2, Play, Sparkles } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
   CartesianGrid,
   Legend,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -36,6 +38,7 @@ interface PredictorPageProps {
   onSyncFull: () => void;
   onSendToChecker: (numbers: number[]) => void;
   onSaveBet: (name: string, numbers: number[]) => void;
+  onNotify: (msg: string) => void;
 }
 
 export function PredictorPage({
@@ -46,15 +49,20 @@ export function PredictorPage({
   onSyncFull,
   onSendToChecker,
   onSaveBet,
+  onNotify,
 }: PredictorPageProps) {
   const { t } = useI18n();
   const cfg = getGameConfig(game);
+  const gameRef = useRef<GameId>(game);
+  gameRef.current = game;
+  const backtestSeqRef = useRef(0);
 
   const [model, setModel] = useState<PredictionModelId>('ensemble');
   const [weights, setWeights] = useState<EnsembleWeights>({ ...DEFAULT_ENSEMBLE_WEIGHTS });
   const [prediction, setPrediction] = useState<PredictionReport | null>(null);
   const [locked, setLocked] = useState<number[]>([]);
   const [excluded, setExcluded] = useState<number[]>([]);
+  const [showAllRanked, setShowAllRanked] = useState(false);
 
   const [genCount, setGenCount] = useState<number>(5);
   const [betSize, setBetSize] = useState<number>(cfg.defaultBetSize);
@@ -80,6 +88,9 @@ export function PredictorPage({
     setExcluded([]);
     setGeneratedBets([]);
     setBacktest(null);
+    setBacktesting(false);
+    setShowAllRanked(false);
+    backtestSeqRef.current++;
   }, [game, cfg.defaultBetSize]);
 
   useEffect(() => {
@@ -105,6 +116,8 @@ export function PredictorPage({
       setExcluded((prev) => [...prev, num]);
     } else if (excluded.includes(num)) {
       setExcluded((prev) => prev.filter((n) => n !== num));
+    } else if (locked.length >= betSize) {
+      onNotify(t('maxLockedNotice').replace('{max}', String(betSize)));
     } else {
       setLocked((prev) => [...prev, num]);
     }
@@ -163,25 +176,40 @@ export function PredictorPage({
   };
 
   const handleRunBacktest = async () => {
+    const seq = ++backtestSeqRef.current;
+    const targetGame = game;
     setBacktesting(true);
     try {
-      const res = await analyticsWorker.runBacktest(game, draws, {
+      const res = await analyticsWorker.runBacktest(targetGame, draws, {
         model,
         weights,
         testDraws,
         betSize: cfg.defaultBetSize,
       });
-      setBacktest(res);
+      if (gameRef.current === targetGame && backtestSeqRef.current === seq) {
+        setBacktest(res);
+      }
     } finally {
-      setBacktesting(false);
+      if (gameRef.current === targetGame && backtestSeqRef.current === seq) {
+        setBacktesting(false);
+      }
     }
   };
 
+  const modelLabel = t('chartModel');
+  const randomLabel = t('chartRandom');
   const backtestTierData = backtest
     ? cfg.prizeHits.map((h) => ({
         tier: `${h}`,
-        Model: backtest.modelTierCounts[h] ?? 0,
-        Random: backtest.randomTierCounts[h] ?? 0,
+        [modelLabel]: backtest.modelTierCounts[h] ?? 0,
+        [randomLabel]: backtest.randomTierCounts[h] ?? 0,
+      }))
+    : [];
+  const backtestSeriesData = backtest
+    ? backtest.series.map((pt) => ({
+        concurso: pt.concurso,
+        [modelLabel]: pt.modelHits,
+        [randomLabel]: pt.randomHits,
       }))
     : [];
 
@@ -298,6 +326,17 @@ export function PredictorPage({
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">{t('topRanked')}</h3>
+            {(prediction?.numbers.length ?? 0) > 25 && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setShowAllRanked((prev) => !prev)}
+              >
+                {showAllRanked
+                  ? t('showTop25')
+                  : t('showAllNumbers').replace('{count}', String(prediction?.numbers.length ?? 0))}
+              </button>
+            )}
           </div>
           <div className="table-wrap" style={{ maxHeight: 420, overflowY: 'auto' }}>
             <table>
@@ -306,12 +345,12 @@ export function PredictorPage({
                   <th>#</th>
                   <th>{t('numbers')}</th>
                   <th>{t('score')}</th>
-                  <th>Freq / Atraso / Markov</th>
+                  <th>{t('freqDelayMarkovHeader')}</th>
                   <th>Info</th>
                 </tr>
               </thead>
               <tbody className="tabular">
-                {(prediction?.numbers ?? []).slice(0, 25).map((p) => (
+                {(showAllRanked ? (prediction?.numbers ?? []) : (prediction?.numbers ?? []).slice(0, 25)).map((p) => (
                   <tr key={p.number}>
                     <td>{p.rank}</td>
                     <td>
@@ -439,11 +478,11 @@ export function PredictorPage({
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                     <strong className="tabular">#{idx + 1}</strong>
-                    <span className="badge badge-accent tabular">Score {bet.avgScore}</span>
-                    <span className="badge tabular">Ímp {bet.oddCount}</span>
-                    <span className="badge tabular">Soma {bet.sum}</span>
-                    <span className="badge tabular">Mold {bet.frameCount}</span>
-                    <span className="badge tabular">Rep {bet.repeatCount}</span>
+                    <span className="badge badge-accent tabular">{t('score')} {bet.avgScore}</span>
+                    <span className="badge tabular">{t('badgeOdd')} {bet.oddCount}</span>
+                    <span className="badge tabular">{t('badgeSum')} {bet.sum}</span>
+                    <span className="badge tabular">{t('badgeFrame')} {bet.frameCount}</span>
+                    <span className="badge tabular">{t('badgeRepeat')} {bet.repeatCount}</span>
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
@@ -524,11 +563,30 @@ export function PredictorPage({
                   <YAxis stroke="var(--text-muted)" fontSize={11} allowDecimals={false} />
                   <Tooltip contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10 }} />
                   <Legend />
-                  <Bar dataKey="Model" fill="var(--accent)" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="Random" fill="#64748b" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey={modelLabel} fill="var(--accent)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey={randomLabel} fill="#64748b" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
+
+            {backtestSeriesData.length > 0 && (
+              <div style={{ marginTop: 18 }}>
+                <div className="kpi-label" style={{ marginBottom: 8 }}>{t('backtestSeriesTitle')}</div>
+                <div style={{ width: '100%', height: 220 }}>
+                  <ResponsiveContainer>
+                    <LineChart data={backtestSeriesData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                      <XAxis dataKey="concurso" stroke="var(--text-muted)" fontSize={11} />
+                      <YAxis stroke="var(--text-muted)" fontSize={11} allowDecimals={false} />
+                      <Tooltip contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10 }} />
+                      <Legend />
+                      <Line type="monotone" dataKey={modelLabel} stroke="var(--accent)" dot={false} strokeWidth={2} />
+                      <Line type="monotone" dataKey={randomLabel} stroke="#64748b" dot={false} strokeWidth={1.5} strokeDasharray="4 4" />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
           </>
         )}
       </section>
