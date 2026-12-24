@@ -15,6 +15,7 @@ function parseArgs(argv) {
     concurrency: 3,
     chunkSize: 500,
     recentSize: 120,
+    source: '',
   };
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i];
@@ -36,6 +37,9 @@ function parseArgs(argv) {
       i++;
     } else if (key === '--recent-size' && next) {
       args.recentSize = Math.max(10, Number.parseInt(next, 10) || 120);
+      i++;
+    } else if (key === '--source' && next) {
+      args.source = next.trim().toLowerCase();
       i++;
     }
   }
@@ -74,37 +78,101 @@ async function fetchJsonWithTimeout(url, signal, timeoutMs = 15_000) {
   }
 }
 
-let preferMirror = false;
+function normalizeHerokuPayload(raw) {
+  if (!raw || typeof raw !== 'object') return raw;
+  const tiers = Array.isArray(raw.premiacoes)
+    ? raw.premiacoes.map((p, idx) => ({
+        faixa: p?.faixa ?? idx + 1,
+        descricaoFaixa: typeof p?.descricao === 'string' ? p.descricao : '',
+        numeroDeGanhadores: p?.ganhadores ?? 0,
+        valorPremio: p?.valorPremio ?? 0,
+      }))
+    : [];
+  const rawLocation = typeof raw.local === 'string' ? raw.local : '';
+  const location = rawLocation.includes(' em ')
+    ? rawLocation.split(' em ').slice(1).join(' em ').trim()
+    : rawLocation.trim();
+  return {
+    numero: raw.concurso,
+    dataApuracao: raw.data,
+    dataProximoConcurso: raw.dataProximoConcurso ?? '',
+    listaDezenas: Array.isArray(raw.dezenas) ? raw.dezenas : [],
+    dezenasSorteadasOrdemSorteio: Array.isArray(raw.dezenasOrdemSorteio)
+      ? raw.dezenasOrdemSorteio
+      : Array.isArray(raw.dezenas)
+        ? raw.dezenas
+        : [],
+    acumulado: Boolean(raw.acumulou),
+    valorArrecadado: raw.valorArrecadado ?? 0,
+    valorEstimadoProximoConcurso: raw.valorEstimadoProximoConcurso ?? 0,
+    valorAcumuladoProximoConcurso: raw.valorAcumuladoProximoConcurso ?? 0,
+    nomeMunicipioUFSorteio: location,
+    listaRateioPremio: tiers,
+  };
+}
 
-function toMirrorUrl(caixaUrl) {
+const SOURCES = [
+  {
+    name: 'caixa',
+    buildUrl: (game, concurso) =>
+      `https://servicebus2.caixa.gov.br/portaldeloterias/api/${game}${concurso ? `/${concurso}` : ''}`,
+    normalize: (raw) => raw,
+  },
+  {
+    name: 'guidi',
+    buildUrl: (game, concurso) =>
+      `https://api.guidi.dev.br/loteria/${game}/${concurso ?? 'ultimo'}`,
+    normalize: (raw) => raw,
+  },
+  {
+    name: 'heroku',
+    buildUrl: (game, concurso) =>
+      `https://loteriascaixa-api.herokuapp.com/api/${game}/${concurso ?? 'latest'}`,
+    normalize: normalizeHerokuPayload,
+  },
+];
+
+let activeSourceIndex = 0;
+
+function parseCaixaApiTarget(caixaUrl) {
   const match = /\/portaldeloterias\/api\/(lotofacil|lotomania|megasena)(?:\/(\d+))?$/.exec(caixaUrl);
   if (!match) return null;
-  const [, game, concurso] = match;
-  return `https://api.guidi.dev.br/loteria/${game}/${concurso ?? 'ultimo'}`;
+  return { game: match[1], concurso: match[2] ?? undefined };
 }
 
 async function fetchCaixaWithMirrorFallback(url, signal) {
-  const mirrorUrl = toMirrorUrl(url);
-  if (preferMirror && mirrorUrl) {
-    return fetchJsonWithTimeout(mirrorUrl, signal);
+  const target = parseCaixaApiTarget(url);
+  if (!target) {
+    return fetchJsonWithTimeout(url, signal);
   }
-  try {
-    return await fetchJsonWithTimeout(url, signal);
-  } catch (err) {
-    if (signal?.aborted) throw err;
-    const isBlockedOrTransient =
-      err?.status === 403 || err?.status === 429 || err?.status === undefined;
-    if (isBlockedOrTransient && mirrorUrl) {
-      if (err?.status === 403 && !preferMirror) {
-        preferMirror = true;
-        console.log(
-          '[source] Caixa API returned HTTP 403 from this runner; switching to official-schema mirror (api.guidi.dev.br)',
-        );
+  let lastError;
+  for (let idx = activeSourceIndex; idx < SOURCES.length; idx++) {
+    const source = SOURCES[idx];
+    const sourceUrl = source.buildUrl(target.game, target.concurso);
+    try {
+      const raw = await fetchJsonWithTimeout(sourceUrl, signal);
+      return source.normalize(raw);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      lastError = err;
+      const status = err?.status;
+      if (status === 403) {
+        if (idx >= activeSourceIndex && idx + 1 < SOURCES.length) {
+          activeSourceIndex = idx + 1;
+          console.log(
+            `[source] ${source.name} returned HTTP 403; failing over to ${SOURCES[activeSourceIndex].name}`,
+          );
+        }
+        continue;
       }
-      return fetchJsonWithTimeout(mirrorUrl, signal);
+      const isTransient = status === 429 || (status !== undefined && status >= 500) || status === undefined;
+      if (isTransient && idx + 1 < SOURCES.length) {
+        continue;
+      }
+      throw err;
     }
-    throw err;
   }
+  throw lastError ?? new Error(`All lottery data sources failed for ${target.game}`);
 }
 
 async function readJsonIfExists(filePath) {
@@ -213,6 +281,15 @@ async function writeJsonIfChanged(filePath, value) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  if (args.source) {
+    const forcedIdx = SOURCES.findIndex((s) => s.name === args.source);
+    if (forcedIdx >= 0) {
+      activeSourceIndex = forcedIdx;
+      console.log(`[source] Starting from forced source: ${SOURCES[activeSourceIndex].name}`);
+    } else {
+      console.warn(`[source] Unknown --source "${args.source}", using default chain`);
+    }
+  }
   await fs.mkdir(args.outDir, { recursive: true });
 
   const localManifest = await readJsonIfExists(path.join(args.outDir, 'manifest.json'));
