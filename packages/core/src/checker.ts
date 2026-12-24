@@ -24,6 +24,7 @@ export function checkBetAgainstHistory(
   }
 
   const prizeSet = new Set(cfg.prizeHits);
+  const isCompleteBet = validBet.length >= cfg.minBetSize && validBet.length <= cfg.maxBetSize;
   const tierCounts: Record<number, number> = {};
   for (const h of cfg.prizeHits) {
     tierCounts[h] = 0;
@@ -48,7 +49,7 @@ export function checkBetAgainstHistory(
     if (hits > bestHitCount) {
       bestHitCount = hits;
     }
-    if (prizeSet.has(hits)) {
+    if (prizeSet.has(hits) && (hits !== 0 || isCompleteBet)) {
       tierCounts[hits] = (tierCounts[hits] ?? 0) + 1;
     }
     if (recentHits.length < recentLimit) {
@@ -63,6 +64,7 @@ export function checkBetAgainstHistory(
 
   return {
     betNumbers: validBet,
+    isCompleteBet,
     totalDrawsChecked: draws.length,
     latestHitCount,
     bestHitCount,

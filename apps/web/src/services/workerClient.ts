@@ -37,6 +37,8 @@ class AnalyticsWorkerClient {
         }
       };
       this.worker.onerror = (err) => {
+        this.worker?.terminate();
+        this.worker = null;
         for (const call of this.pending.values()) {
           call.reject(err);
         }

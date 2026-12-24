@@ -62,6 +62,9 @@ export function App() {
 
   const [syncProgress, setSyncProgress] = useState<SyncProgress | null>(null);
   const syncAbortRef = useRef<AbortController | null>(null);
+  const activeGameRef = useRef<GameId>(game);
+  activeGameRef.current = game;
+  const reloadSeqRef = useRef(0);
   const [checkerNumbers, setCheckerNumbers] = useState<number[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -94,12 +97,16 @@ export function App() {
   }, []);
 
   const reloadLocalData = useCallback(async (targetGame: GameId) => {
+    const seq = ++reloadSeqRef.current;
     const [allDraws, bets, apiLatest, lastSync] = await Promise.all([
       getAllDraws(targetGame),
       getSavedBets(targetGame),
       getMeta<number>(`latest_api_${targetGame}`),
       getMeta<string>(`last_sync_${targetGame}`),
     ]);
+    if (activeGameRef.current !== targetGame || reloadSeqRef.current !== seq) {
+      return;
+    }
     setDraws(allDraws);
     setSavedBets(bets);
     setLatestApiConcurso(apiLatest ?? null);
@@ -144,13 +151,20 @@ export function App() {
         mode,
         (prog) => {
           setSyncProgress(prog);
-          if (prog.status === 'syncing' && prog.fetched > 0 && prog.fetched % 40 === 0) {
+          if (
+            prog.status === 'syncing' &&
+            prog.fetched > 0 &&
+            prog.fetched % 40 === 0 &&
+            activeGameRef.current === targetGame
+          ) {
             reloadLocalData(targetGame).catch(console.error);
           }
         },
         ac.signal,
       );
-      await reloadLocalData(targetGame);
+      if (activeGameRef.current === targetGame) {
+        await reloadLocalData(targetGame);
+      }
       if (result.cancelled) {
         showToast(t('syncCancelled'));
       } else {
@@ -363,6 +377,7 @@ export function App() {
         {syncProgress && (
           <div className="sync-banner" role="status">
             <span className="tabular" style={{ fontWeight: 600 }}>
+              [{syncProgress.game === 'lotofacil' ? 'Lotofácil' : 'Lotomania'}]{' '}
               {syncProgress.status === 'fetching_latest'
                 ? t('fetchingLatest')
                 : syncProgress.status === 'syncing'

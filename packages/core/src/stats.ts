@@ -167,7 +167,7 @@ export function computeStats(
   const frameSet = getFrameSet(game);
 
   const counts = new Uint32Array(N);
-  const lastSeenIdx = new Int32Array(N).fill(-1);
+  const lastSeenConcurso = new Int32Array(N).fill(-1);
   const gapSums = new Uint32Array(N);
   const gapCounts = new Uint32Array(N);
   const maxGaps = new Uint32Array(N);
@@ -190,7 +190,8 @@ export function computeStats(
   let sumVariance = 0;
 
   const prevPresence = new Uint8Array(N);
-  const hasPrev = { value: false };
+  let prevConcurso = -1;
+  let lastContiguousStartConcurso = -1;
   const recentWindow = Math.min(20, totalDraws);
   const recentStart = totalDraws - recentWindow;
   const recentMatrix: Uint8Array[] = Array.from({ length: N }, () => new Uint8Array(recentWindow));
@@ -200,6 +201,11 @@ export function computeStats(
   for (let dIdx = 0; dIdx < totalDraws; dIdx++) {
     const draw = draws[dIdx]!;
     const nums = draw.numbers;
+    const isConsecutive = prevConcurso !== -1 && draw.concurso === prevConcurso + 1;
+    if (!isConsecutive) {
+      lastContiguousStartConcurso = draw.concurso;
+      prevPresence.fill(0);
+    }
 
     let drawSum = 0;
     let drawOdd = 0;
@@ -214,18 +220,21 @@ export function computeStats(
 
       counts[idx] = (counts[idx] ?? 0) + 1;
 
-      const prevIdx = lastSeenIdx[idx] ?? -1;
-      if (prevIdx !== -1) {
-        const gap = dIdx - prevIdx - 1;
+      const prevSeenConcurso = lastSeenConcurso[idx] ?? -1;
+      if (prevSeenConcurso >= lastContiguousStartConcurso) {
+        const gap = draw.concurso - prevSeenConcurso - 1;
         gapSums[idx] = (gapSums[idx] ?? 0) + gap;
         gapCounts[idx] = (gapCounts[idx] ?? 0) + 1;
         if (gap > (maxGaps[idx] ?? 0)) {
           maxGaps[idx] = gap;
         }
-      } else if (dIdx > (maxGaps[idx] ?? 0)) {
-        maxGaps[idx] = dIdx;
+      } else if (prevSeenConcurso === -1) {
+        const leadGap = draw.concurso - lastContiguousStartConcurso;
+        if (leadGap > (maxGaps[idx] ?? 0)) {
+          maxGaps[idx] = leadGap;
+        }
       }
-      lastSeenIdx[idx] = dIdx;
+      lastSeenConcurso[idx] = draw.concurso;
 
       if (dIdx >= recentStart) {
         const row = recentMatrix[idx];
@@ -237,7 +246,7 @@ export function computeStats(
       if (frameSet.has(num)) drawFrame++;
       if (PRIMES.has(num)) drawPrime++;
       if (FIBONACCI.has(num)) drawFib++;
-      if (hasPrev.value && prevPresence[idx] === 1) drawRepeat++;
+      if (isConsecutive && prevPresence[idx] === 1) drawRepeat++;
 
       // Pairs within the same draw (upper triangle)
       for (let j = i + 1; j < nums.length; j++) {
@@ -250,8 +259,8 @@ export function computeStats(
       }
     }
 
-    // Markov transitions: previous draw -> current draw
-    if (hasPrev.value) {
+    // Markov transitions: only between strictly consecutive concursos
+    if (isConsecutive) {
       for (let p = 0; p < N; p++) {
         if (prevPresence[p] !== 1) continue;
         transitionTotals[p] = (transitionTotals[p] ?? 0) + 1;
@@ -280,12 +289,12 @@ export function computeStats(
     const consec = maxConsecutiveRun(nums);
     consecCounts.set(consec, (consecCounts.get(consec) ?? 0) + 1);
 
-    if (hasPrev.value) {
+    if (isConsecutive) {
       repeatCounts.set(drawRepeat, (repeatCounts.get(drawRepeat) ?? 0) + 1);
       sumRepeat += drawRepeat;
       repeatSamples++;
     }
-    hasPrev.value = true;
+    prevConcurso = draw.concurso;
 
     const topTier =
       draw.prizeTiers.find((t) => t.hits === cfg.drawSize) ?? draw.prizeTiers[0] ?? null;
@@ -300,9 +309,10 @@ export function computeStats(
     });
   }
 
-  // Build per-number stats + Pearson chi-square against uniform draw frequency
+  // Build per-number stats + finite-population-corrected Pearson chi-square
   const stdExpected =
     totalDraws > 0 ? Math.sqrt(totalDraws * expectedFreq * (1 - expectedFreq)) : 0;
+  const latestConcurso = totalDraws > 0 ? draws[totalDraws - 1]!.concurso : -1;
   let chiSquareStat = 0;
 
   const numberStats: NumberStat[] = [];
@@ -318,8 +328,13 @@ export function computeStats(
       chiSquareStat += (diff * diff) / expectedCount;
     }
 
-    const lastIdx = lastSeenIdx[idx] ?? -1;
-    const currentDelay = totalDraws === 0 ? 0 : lastIdx === -1 ? totalDraws : totalDraws - 1 - lastIdx;
+    const lastConcurso = lastSeenConcurso[idx] ?? -1;
+    const currentDelay =
+      totalDraws === 0
+        ? 0
+        : lastConcurso >= lastContiguousStartConcurso
+          ? latestConcurso - lastConcurso
+          : latestConcurso - lastContiguousStartConcurso + 1;
     const gCount = gapCounts[idx] ?? 0;
     const meanGap = gCount > 0 ? (gapSums[idx] ?? 0) / gCount : (1 - expectedFreq) / expectedFreq;
     const maxGap = Math.max(maxGaps[idx] ?? 0, currentDelay);
@@ -345,9 +360,11 @@ export function computeStats(
     });
   }
 
-  // Note: for sampling without replacement of k items from N, variance is reduced by
-  // finite-population factor (N - k) / (N - 1), so the exact goodness-of-fit statistic is:
-  // sum((O_i - E_i)^2 / E_i) / (1 - k/N). For standard binomial comparison we keep classic chi2.
+  // Sampling without replacement reduces per-number variance by (N - k) / (N - 1),
+  // so scale the Pearson statistic by (N - 1) / (N - k) to follow chi-square(N - 1).
+  if (N > cfg.drawSize) {
+    chiSquareStat *= (N - 1) / (N - cfg.drawSize);
+  }
   const df = N - 1;
   const pValue = totalDraws > 0 ? chiSquarePValue(chiSquareStat, df) : 1;
 

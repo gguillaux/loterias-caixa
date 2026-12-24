@@ -42,24 +42,11 @@ export async function syncGameDraws(
 
   const targetStart = mode === 'full' ? 1 : Math.max(1, latest.concurso - 119);
   const missing: number[] = [];
-  // Fetch newest-first so recent statistics become populated immediately
+  // Fetch newest-first so recent statistics become populated immediately.
+  // Full historical gap backfilling belongs exclusively to mode === 'full'.
   for (let c = latest.concurso - 1; c >= targetStart; c--) {
     if (!existing.has(c)) {
       missing.push(c);
-    }
-  }
-
-  // If we already have some draws and user clicked 'recent', still catch up any gap to latest
-  if (mode === 'recent' && existing.size > 1) {
-    let maxExisting = 0;
-    for (const c of existing) {
-      if (c > maxExisting && c < latest.concurso) maxExisting = c;
-    }
-    const recentGapStart = Math.max(1, maxExisting + 1);
-    if (recentGapStart < targetStart) {
-      for (let c = targetStart - 1; c >= recentGapStart; c--) {
-        if (!existing.has(c)) missing.push(c);
-      }
     }
   }
 

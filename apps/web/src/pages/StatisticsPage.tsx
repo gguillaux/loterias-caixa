@@ -1,5 +1,5 @@
 import { formatNumber, type GameId, type StatsReport } from '@loterias/core';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -40,6 +40,10 @@ export function StatisticsPage({
   const { t, formatPercent } = useI18n();
   const [mode, setMode] = useState<HeatmapMode>('frequency');
   const [selectedNum, setSelectedNum] = useState<number>(game === 'lotofacil' ? 1 : 0);
+
+  useEffect(() => {
+    setSelectedNum(game === 'lotofacil' ? 1 : 0);
+  }, [game]);
 
   const cellMap = useMemo(() => {
     const map = new Map<number, GridCellState>();

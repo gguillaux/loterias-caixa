@@ -43,11 +43,34 @@ describe('checkBetAgainstHistory', () => {
     const bet = Array.from({ length: 50 }, (_, i) => i); // 00..49
     const summary = checkBetAgainstHistory('lotomania', bet, draws);
 
+    expect(summary.isCompleteBet).toBe(true);
     expect(summary.totalDrawsChecked).toBe(2);
     expect(summary.tierCounts[0]).toBe(1); // draw #1 had 0 hits!
     expect(summary.tierCounts[20]).toBe(1); // draw #2 had 20 hits!
     expect(summary.latestHitCount).toBe(20);
     expect(summary.bestHitCount).toBe(20);
+  });
+
+  it('does not count 0-hit prize tier for incomplete Lotomania bets', () => {
+    const draw: Draw = {
+      game: 'lotomania',
+      concurso: 1,
+      date: '2026-01-01',
+      nextDate: null,
+      numbers: Array.from({ length: 20 }, (_, i) => i + 50), // 50..69
+      drawOrder: Array.from({ length: 20 }, (_, i) => i + 50),
+      accumulated: false,
+      totalCollected: 0,
+      estimatedNextPrize: 0,
+      accumulatedNextPrize: 0,
+      prizeTiers: [],
+      location: 'SP',
+    };
+
+    const incomplete = checkBetAgainstHistory('lotomania', [1, 2, 3, 4, 5], [draw]);
+    expect(incomplete.isCompleteBet).toBe(false);
+    expect(incomplete.latestHitCount).toBe(0);
+    expect(incomplete.tierCounts[0]).toBe(0);
   });
 
   it('counts Lotofácil 11..15 hit tiers accurately', () => {

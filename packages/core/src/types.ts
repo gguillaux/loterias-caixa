@@ -186,6 +186,7 @@ export interface BetRecentHit {
 
 export interface BetCheckSummary {
   betNumbers: number[];
+  isCompleteBet: boolean;
   totalDrawsChecked: number;
   latestHitCount: number | null;
   bestHitCount: number;

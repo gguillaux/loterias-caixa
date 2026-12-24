@@ -79,22 +79,30 @@ function computeFactorArrays(game: GameId, draws: Draw[], decay: number): Factor
   const defaultMeanGap = (1 - expectedFreq) / expectedFreq;
 
   const ewma = new Float64Array(N);
-  const lastSeen = new Int32Array(N).fill(-1);
+  const lastSeenConcurso = new Int32Array(N).fill(-1);
   const gapSums = new Float64Array(N);
   const gapCounts = new Float64Array(N);
   const transitionCounts = new Float64Array(N * N);
   const transitionTotals = new Float64Array(N);
   const prevPresence = new Uint8Array(N);
-  let hasPrev = false;
+  let prevConcurso = -1;
+  let lastContiguousStartConcurso = -1;
   let ewmaTotal = 0;
 
   for (let dIdx = 0; dIdx < total; dIdx++) {
+    const draw = draws[dIdx]!;
     const age = total - 1 - dIdx;
     const weight = Math.exp(-decay * age);
     ewmaTotal += weight;
 
-    const nums = draws[dIdx]!.numbers;
-    if (hasPrev) {
+    const isConsecutive = prevConcurso !== -1 && draw.concurso === prevConcurso + 1;
+    if (!isConsecutive) {
+      lastContiguousStartConcurso = draw.concurso;
+      prevPresence.fill(0);
+    }
+
+    const nums = draw.numbers;
+    if (isConsecutive) {
       for (let p = 0; p < N; p++) {
         if (prevPresence[p] !== 1) continue;
         transitionTotals[p] = (transitionTotals[p] ?? 0) + 1;
@@ -112,14 +120,14 @@ function computeFactorArrays(game: GameId, draws: Draw[], decay: number): Factor
       prevPresence[idx] = 1;
       ewma[idx] = (ewma[idx] ?? 0) + weight;
 
-      const prevIdx = lastSeen[idx] ?? -1;
-      if (prevIdx !== -1) {
-        gapSums[idx] = (gapSums[idx] ?? 0) + (dIdx - prevIdx - 1);
+      const prevSeenConcurso = lastSeenConcurso[idx] ?? -1;
+      if (prevSeenConcurso >= lastContiguousStartConcurso) {
+        gapSums[idx] = (gapSums[idx] ?? 0) + (draw.concurso - prevSeenConcurso - 1);
         gapCounts[idx] = (gapCounts[idx] ?? 0) + 1;
       }
-      lastSeen[idx] = dIdx;
+      lastSeenConcurso[idx] = draw.concurso;
     }
-    hasPrev = true;
+    prevConcurso = draw.concurso;
   }
 
   const freqRaw = new Float64Array(N);
@@ -128,13 +136,19 @@ function computeFactorArrays(game: GameId, draws: Draw[], decay: number): Factor
   const markovRaw = new Float64Array(N);
 
   const lastDrawNums = total > 0 ? draws[total - 1]!.numbers : [];
+  const latestConcurso = total > 0 ? draws[total - 1]!.concurso : -1;
   const laplaceAlpha = 1;
 
   for (let idx = 0; idx < N; idx++) {
     freqRaw[idx] = ewmaTotal > 0 ? (ewma[idx] ?? 0) / ewmaTotal : expectedFreq;
 
-    const lastIdx = lastSeen[idx] ?? -1;
-    const currentDelay = total === 0 ? 0 : lastIdx === -1 ? total : total - 1 - lastIdx;
+    const lastConcurso = lastSeenConcurso[idx] ?? -1;
+    const currentDelay =
+      total === 0
+        ? 0
+        : lastConcurso >= lastContiguousStartConcurso
+          ? latestConcurso - lastConcurso
+          : latestConcurso - lastContiguousStartConcurso + 1;
     const gCount = gapCounts[idx] ?? 0;
     const meanGap = gCount > 0 ? (gapSums[idx] ?? 0) / gCount : defaultMeanGap;
     const ratio = meanGap > 0 ? currentDelay / meanGap : 0;
@@ -437,7 +451,7 @@ export function runWalkForwardBacktest(
   const rng = createRng(options.seed ?? 20261222);
 
   const ewma = new Float64Array(N);
-  const lastSeen = new Int32Array(N).fill(-1);
+  const lastSeenConcurso = new Int32Array(N).fill(-1);
   const gapSums = new Float64Array(N);
   const gapCounts = new Float64Array(N);
   const transitionCounts = new Float64Array(N * N);
@@ -451,7 +465,8 @@ export function runWalkForwardBacktest(
   const markovRaw = new Float64Array(N);
   const series: BacktestSeriesPoint[] = [];
 
-  let hasPrev = false;
+  let prevConcurso = -1;
+  let lastContiguousStartConcurso = -1;
   let ewmaTotal = 0;
   let modelTotalHits = 0;
   let randomTotalHits = 0;
@@ -461,27 +476,35 @@ export function runWalkForwardBacktest(
   for (let dIdx = 0; dIdx < total; dIdx++) {
     const draw = draws[dIdx]!;
     const nums = draw.numbers;
+    const isConsecutive = prevConcurso !== -1 && draw.concurso === prevConcurso + 1;
 
     // 1. Evaluate prediction strictly using state accumulated from [0 .. dIdx - 1]
-    if (dIdx >= startIdx && hasPrev) {
+    if (dIdx >= startIdx && prevConcurso !== -1) {
       const prevNums = draws[dIdx - 1]!.numbers;
       for (let i = 0; i < N; i++) {
         freqRaw[i] = ewmaTotal > 0 ? (ewma[i] ?? 0) / ewmaTotal : expectedFreq;
 
-        const lIdx = lastSeen[i] ?? -1;
-        const delay = lIdx === -1 ? dIdx : dIdx - 1 - lIdx;
+        const lastConcurso = lastSeenConcurso[i] ?? -1;
+        const delay =
+          lastConcurso >= lastContiguousStartConcurso
+            ? prevConcurso - lastConcurso
+            : prevConcurso - lastContiguousStartConcurso + 1;
         const gCount = gapCounts[i] ?? 0;
         const meanGap = gCount > 0 ? (gapSums[i] ?? 0) / gCount : defaultMeanGap;
         overdueRaw[i] = meanGap > 0 ? 1 - Math.exp(-delay / meanGap) : 0;
 
-        let sumP = 0;
-        for (let k = 0; k < prevNums.length; k++) {
-          const srcIdx = numberToIndex(game, prevNums[k]!);
-          const tot = transitionTotals[srcIdx] ?? 0;
-          const hits = transitionCounts[srcIdx * N + i] ?? 0;
-          sumP += (hits + expectedFreq) / (tot + 1);
+        if (isConsecutive) {
+          let sumP = 0;
+          for (let k = 0; k < prevNums.length; k++) {
+            const srcIdx = numberToIndex(game, prevNums[k]!);
+            const tot = transitionTotals[srcIdx] ?? 0;
+            const hits = transitionCounts[srcIdx * N + i] ?? 0;
+            sumP += (hits + expectedFreq) / (tot + 1);
+          }
+          markovRaw[i] = sumP / prevNums.length;
+        } else {
+          markovRaw[i] = expectedFreq;
         }
-        markovRaw[i] = sumP / prevNums.length;
       }
 
       const fNorm = minMaxNormalize(freqRaw);
@@ -543,7 +566,12 @@ export function runWalkForwardBacktest(
       ewma[i] = (ewma[i] ?? 0) * decayFactor;
     }
 
-    if (hasPrev) {
+    if (!isConsecutive) {
+      lastContiguousStartConcurso = draw.concurso;
+      prevPresence.fill(0);
+    }
+
+    if (isConsecutive) {
       for (let p = 0; p < N; p++) {
         if (prevPresence[p] !== 1) continue;
         transitionTotals[p] = (transitionTotals[p] ?? 0) + 1;
@@ -560,14 +588,14 @@ export function runWalkForwardBacktest(
       const idx = numberToIndex(game, nums[i]!);
       prevPresence[idx] = 1;
       ewma[idx] = (ewma[idx] ?? 0) + 1;
-      const prevIdx = lastSeen[idx] ?? -1;
-      if (prevIdx !== -1) {
-        gapSums[idx] = (gapSums[idx] ?? 0) + (dIdx - prevIdx - 1);
+      const prevSeenConcurso = lastSeenConcurso[idx] ?? -1;
+      if (prevSeenConcurso >= lastContiguousStartConcurso) {
+        gapSums[idx] = (gapSums[idx] ?? 0) + (draw.concurso - prevSeenConcurso - 1);
         gapCounts[idx] = (gapCounts[idx] ?? 0) + 1;
       }
-      lastSeen[idx] = dIdx;
+      lastSeenConcurso[idx] = draw.concurso;
     }
-    hasPrev = true;
+    prevConcurso = draw.concurso;
   }
 
   const evaluatedDraws = series.length;

@@ -5,6 +5,13 @@ import * as path from 'node:path';
 const ALLOWED_API_PREFIX = 'https://servicebus2.caixa.gov.br/portaldeloterias/api/';
 const APP_SCHEME = 'app';
 const APP_HOST = 'loterias';
+const CAIXA_REQUEST_TIMEOUT_MS = 15_000;
+
+type CaixaIpcResult =
+  | { ok: true; data: unknown }
+  | { ok: false; status?: number; message: string; aborted?: boolean };
+
+const inflightCaixaRequests = new Map<string, AbortController>();
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -33,7 +40,9 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 function getWebDistDir(): string {
-  return path.resolve(__dirname, '../../web/dist');
+  return app.isPackaged
+    ? path.resolve(__dirname, '../web/dist')
+    : path.resolve(__dirname, '../../web/dist');
 }
 
 function registerAppProtocol(): void {
@@ -74,27 +83,73 @@ function registerAppProtocol(): void {
 }
 
 function registerIpcHandlers(): void {
-  ipcMain.handle('caixa:fetch', async (_event, rawUrl: unknown) => {
-    if (typeof rawUrl !== 'string' || !rawUrl.startsWith(ALLOWED_API_PREFIX)) {
-      throw new Error('Disallowed Caixa API URL');
-    }
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:' || parsed.hostname !== 'servicebus2.caixa.gov.br') {
-      throw new Error('Disallowed host');
-    }
+  ipcMain.handle(
+    'caixa:fetch',
+    async (_event, rawUrl: unknown, requestId?: unknown): Promise<CaixaIpcResult> => {
+      if (typeof rawUrl !== 'string' || !rawUrl.startsWith(ALLOWED_API_PREFIX)) {
+        return { ok: false, status: 400, message: 'Disallowed Caixa API URL' };
+      }
+      let parsed: URL;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        return { ok: false, status: 400, message: 'Invalid Caixa API URL' };
+      }
+      if (parsed.protocol !== 'https:' || parsed.hostname !== 'servicebus2.caixa.gov.br') {
+        return { ok: false, status: 400, message: 'Disallowed host' };
+      }
 
-    const res = await net.fetch(parsed.toString(), {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
-      },
-    });
+      const id = typeof requestId === 'string' && requestId.length > 0 ? requestId : null;
+      const controller = new AbortController();
+      if (id) {
+        inflightCaixaRequests.set(id, controller);
+      }
+      const timeout = setTimeout(() => {
+        controller.abort(new Error(`Request timed out after ${CAIXA_REQUEST_TIMEOUT_MS}ms`));
+      }, CAIXA_REQUEST_TIMEOUT_MS);
 
-    if (!res.ok) {
-      throw new Error(`Caixa API HTTP ${res.status} for ${parsed.pathname}`);
+      try {
+        const res = await net.fetch(parsed.toString(), {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            'User-Agent':
+              'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+          },
+          signal: controller.signal,
+        });
+
+        if (!res.ok) {
+          return {
+            ok: false,
+            status: res.status,
+            message: `Caixa API HTTP ${res.status} for ${parsed.pathname}`,
+          };
+        }
+        const data = await res.json();
+        return { ok: true, data };
+      } catch (err) {
+        return {
+          ok: false,
+          aborted: controller.signal.aborted,
+          message: err instanceof Error ? err.message : String(err),
+        };
+      } finally {
+        clearTimeout(timeout);
+        if (id) {
+          inflightCaixaRequests.delete(id);
+        }
+      }
+    },
+  );
+
+  ipcMain.handle('caixa:abort', (_event, requestId: unknown): void => {
+    if (typeof requestId !== 'string' || requestId.length === 0) return;
+    const controller = inflightCaixaRequests.get(requestId);
+    if (controller) {
+      controller.abort();
+      inflightCaixaRequests.delete(requestId);
     }
-    return res.json();
   });
 
   ipcMain.handle(

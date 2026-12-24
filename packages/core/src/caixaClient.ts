@@ -25,19 +25,51 @@ export function buildCaixaUrl(game: GameId, concurso?: number): string {
   return `${CAIXA_API_BASE}/${game}`;
 }
 
-export const defaultFetchJson: FetchJsonFn = async (url: string, signal?: AbortSignal) => {
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: {
-      Accept: 'application/json',
-    },
-    signal,
-  });
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
-  if (!res.ok) {
-    throw new CaixaApiError(`Caixa API HTTP ${res.status} for ${url}`, res.status, url);
+function createTimeoutSignal(
+  timeoutMs: number,
+  externalSignal?: AbortSignal,
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  const timer = setTimeout(() => controller.abort(new Error(`Request timed out after ${timeoutMs}ms`)), timeoutMs);
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
   }
-  return res.json();
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    },
+  };
+}
+
+export const defaultFetchJson: FetchJsonFn = async (url: string, signal?: AbortSignal) => {
+  const timeout = createTimeoutSignal(DEFAULT_REQUEST_TIMEOUT_MS, signal);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+      },
+      signal: timeout.signal,
+    });
+
+    if (!res.ok) {
+      throw new CaixaApiError(`Caixa API HTTP ${res.status} for ${url}`, res.status, url);
+    }
+    return await res.json();
+  } finally {
+    timeout.cleanup();
+  }
 };
 
 /**
@@ -191,7 +223,12 @@ async function fetchWithRetry(
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err;
-      const status = err instanceof CaixaApiError ? err.status : undefined;
+      const status =
+        err instanceof CaixaApiError
+          ? err.status
+          : err && typeof err === 'object' && 'status' in err && typeof err.status === 'number'
+            ? err.status
+            : undefined;
       if (status !== undefined && status >= 400 && status < 500 && status !== 429) {
         throw err;
       }

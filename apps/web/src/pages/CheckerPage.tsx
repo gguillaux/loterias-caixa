@@ -49,6 +49,8 @@ export function CheckerPage({
     () => (selectedNumbers.length > 0 ? checkBetAgainstHistory(game, selectedNumbers, draws, 25) : null),
     [game, selectedNumbers, draws],
   );
+  const isCompleteBet =
+    selectedNumbers.length >= cfg.minBetSize && selectedNumbers.length <= cfg.maxBetSize;
 
   const cells = useMemo(() => {
     const map = new Map<number, GridCellState>();
@@ -157,7 +159,7 @@ export function CheckerPage({
             <button
               type="button"
               className="btn btn-primary"
-              disabled={selectedNumbers.length === 0}
+              disabled={!isCompleteBet}
               onClick={() => {
                 onSaveBet(betName.trim() || `${cfg.name} (${selectedNumbers.length})`, selectedNumbers);
                 setBetName('');
@@ -167,6 +169,13 @@ export function CheckerPage({
               {t('saveBet')}
             </button>
           </div>
+          {selectedNumbers.length > 0 && !isCompleteBet && (
+            <div style={{ marginTop: 10 }}>
+              <span className="badge badge-warning">
+                {t('incompleteBetNotice').replace('{min}', String(cfg.minBetSize))}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Check Results */}
@@ -237,17 +246,21 @@ export function CheckerPage({
                     </tr>
                   </thead>
                   <tbody className="tabular">
-                    {checkResult.recentHits.map((row) => (
-                      <tr key={row.concurso}>
-                        <td>#{row.concurso}</td>
-                        <td>{formatDate(row.date)}</td>
-                        <td>
-                          <span className={`badge ${cfg.prizeHits.includes(row.hits) ? 'badge-success' : ''}`}>
-                            {row.hits}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
+                    {checkResult.recentHits.map((row) => {
+                      const isWinningRow =
+                        cfg.prizeHits.includes(row.hits) && (row.hits !== 0 || isCompleteBet);
+                      return (
+                        <tr key={row.concurso}>
+                          <td>#{row.concurso}</td>
+                          <td>{formatDate(row.date)}</td>
+                          <td>
+                            <span className={`badge ${isWinningRow ? 'badge-success' : ''}`}>
+                              {row.hits}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

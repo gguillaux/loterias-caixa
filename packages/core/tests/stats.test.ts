@@ -85,4 +85,46 @@ describe('computeStats', () => {
     expect(win2.numberStats.find((s) => s.number === 1)?.count).toBe(0);
     expect(win2.numberStats.find((s) => s.number === 1)?.currentDelay).toBe(2);
   });
+
+  it('applies finite-population correction to chi-square statistic', () => {
+    // 10 identical draws: numbers 1..15 appear 10 times, 16..25 appear 0 times.
+    // Raw chi2 = 15*(10-6)^2/6 + 10*(0-6)^2/6 = 40 + 60 = 100
+    // FPC for Lotofácil (N=25, k=15) = (25-1)/(25-15) = 2.4 -> corrected = 240
+    const draws = Array.from({ length: 10 }, (_, i) =>
+      makeDraw('lotofacil', i + 1, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
+    );
+    const report = computeStats('lotofacil', draws, 'all');
+    expect(report.chiSquare.statistic).toBeCloseTo(240, 6);
+    expect(report.chiSquare.pValue).toBeLessThan(0.001);
+    expect(report.chiSquare.isUniform).toBe(false);
+  });
+
+  it('ignores non-consecutive gaps for repeats, transitions, and delay calculations', () => {
+    const draws = [
+      makeDraw('lotofacil', 1, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
+      makeDraw('lotofacil', 2, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]), // repeat = 15
+      // Gap from 2 -> 100 must NOT count as repeat, Markov transition, or gap=97!
+      makeDraw('lotofacil', 100, [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]),
+      makeDraw('lotofacil', 101, [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]), // repeat = 15
+    ];
+    const report = computeStats('lotofacil', draws, 'all');
+
+    // Only 1->2 (15) and 100->101 (15) are consecutive; 2->100 (5) must be skipped
+    expect(report.summaryMetrics.avgRepeat).toBeCloseTo(15, 8);
+
+    // Number 1 was absent throughout trailing contiguous block [100, 101] -> currentDelay = 2 (not 99)
+    const num1 = report.numberStats.find((s) => s.number === 1)!;
+    expect(num1.currentDelay).toBe(2);
+    expect(num1.maxGap).toBe(2);
+    expect(num1.meanGap).toBe(0);
+
+    // Number 16 appeared in 100 & 101 -> delay = 0, meanGap = 0
+    const num16 = report.numberStats.find((s) => s.number === 16)!;
+    expect(num16.currentDelay).toBe(0);
+    expect(num16.meanGap).toBe(0);
+
+    // Transitions from number 1 should only come from 1->2 (so 16..25 never follow 1)
+    const followersOf1 = report.transitionTopNext[1] ?? [];
+    expect(followersOf1.every((n) => n <= 15)).toBe(true);
+  });
 });

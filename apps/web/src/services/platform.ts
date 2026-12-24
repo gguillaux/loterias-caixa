@@ -1,8 +1,13 @@
-import { defaultFetchJson, type FetchJsonFn } from '@loterias/core';
+import { CaixaApiError, defaultFetchJson, type FetchJsonFn } from '@loterias/core';
+
+export type CaixaIpcResult =
+  | { ok: true; data: unknown }
+  | { ok: false; status?: number; message: string; aborted?: boolean };
 
 export interface DesktopAPI {
   isElectron: true;
-  fetchCaixa: (url: string) => Promise<unknown>;
+  fetchCaixa: (url: string, requestId?: string) => Promise<CaixaIpcResult>;
+  abortCaixaFetch: (requestId: string) => Promise<void>;
   saveTextFile: (options: {
     defaultName: string;
     content: string;
@@ -19,6 +24,8 @@ declare global {
   }
 }
 
+let ipcReqCounter = 1;
+
 export function isElectronApp(): boolean {
   return Boolean(window.desktopAPI?.isElectron);
 }
@@ -28,7 +35,23 @@ export const fetchCaixaJson: FetchJsonFn = async (url: string, signal?: AbortSig
     throw new DOMException('Aborted', 'AbortError');
   }
   if (window.desktopAPI?.isElectron) {
-    return window.desktopAPI.fetchCaixa(url);
+    const requestId = `caixa-${ipcReqCounter++}`;
+    const onAbort = () => {
+      void window.desktopAPI?.abortCaixaFetch(requestId);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const result = await window.desktopAPI.fetchCaixa(url, requestId);
+      if (!result.ok) {
+        if (result.aborted || signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        throw new CaixaApiError(result.message, result.status, url);
+      }
+      return result.data;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
   }
   return defaultFetchJson(url, signal);
 };

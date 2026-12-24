@@ -153,4 +153,15 @@ describe('fetchDrawRange', () => {
     expect(batches).toEqual([2, 2, 1]);
     expect(mockFetch).toHaveBeenCalledTimes(6);
   });
+
+  it('fails fast without retrying on HTTP 404 errors', async () => {
+    const mockFetch = vi.fn(async (url: string) => {
+      throw new CaixaApiError('Not found', 404, url);
+    });
+
+    await expect(
+      fetchDrawRange('lotofacil', 99999, 99999, { fetchJson: mockFetch }),
+    ).rejects.toThrow('Not found');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
 });

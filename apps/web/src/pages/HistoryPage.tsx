@@ -1,6 +1,6 @@
-import { formatNumber, type Draw, type GameId, type StatsReport } from '@loterias/core';
+import { formatNumber, getGameConfig, type Draw, type GameId, type StatsReport } from '@loterias/core';
 import { Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -26,41 +26,101 @@ interface HistoryPageProps {
 
 const PAGE_SIZE = 25;
 
+type SearchMode = 'all' | 'concurso' | 'numbers';
+
 export function HistoryPage({
+  game,
   draws,
-  stats,
   syncing,
   onSyncRecent,
   onSyncFull,
 }: HistoryPageProps) {
   const { t, formatCurrency, formatDate } = useI18n();
+  const cfg = getGameConfig(game);
   const [query, setQuery] = useState('');
+  const [searchMode, setSearchMode] = useState<SearchMode>('all');
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setQuery('');
+    setPage(1);
+  }, [game]);
 
   const reversed = useMemo(() => [...draws].reverse(), [draws]);
 
   const filtered = useMemo(() => {
     const q = query.trim();
     if (!q) return reversed;
-    const tokens = q.split(/[\s,]+/).filter(Boolean);
-    return reversed.filter((d) => {
-      if (String(d.concurso).includes(q) || formatDate(d.date).includes(q) || d.date.includes(q)) {
-        return true;
+
+    const matchByDateOrDraw = (d: Draw) =>
+      String(d.concurso).includes(q) || formatDate(d.date).includes(q) || d.date.includes(q);
+
+    const parseTokens = (text: string) =>
+      text
+        .split(/[\s,;]+/)
+        .filter(Boolean)
+        .map((tok) => (/^\d+$/.test(tok) ? Number.parseInt(tok, 10) : NaN));
+
+    if (searchMode === 'concurso') {
+      const cleanQ = q.startsWith('#') ? q.slice(1).trim() : q;
+      if (!cleanQ) return reversed;
+      return reversed.filter(
+        (d) =>
+          String(d.concurso).includes(cleanQ) ||
+          formatDate(d.date).includes(cleanQ) ||
+          d.date.includes(cleanQ),
+      );
+    }
+
+    if (searchMode === 'numbers') {
+      const parsed = parseTokens(q);
+      if (parsed.length === 0 || parsed.some((n) => Number.isNaN(n))) return [];
+      return reversed.filter((d) => parsed.every((n) => d.numbers.includes(n)));
+    }
+
+    // Auto mode: avoid accidental substring hits (e.g. "12" matching every December date)
+    if (q.startsWith('#')) {
+      const drawTarget = q.slice(1).trim();
+      return drawTarget ? reversed.filter((d) => String(d.concurso) === drawTarget) : reversed;
+    }
+    if (q.includes('/') || q.includes('-')) {
+      return reversed.filter((d) => formatDate(d.date).includes(q) || d.date.includes(q));
+    }
+    const tokens = parseTokens(q);
+    if (tokens.length > 1 && tokens.every((n) => !Number.isNaN(n))) {
+      return reversed.filter((d) => tokens.every((n) => d.numbers.includes(n)));
+    }
+    if (tokens.length === 1 && !Number.isNaN(tokens[0]!)) {
+      const val = tokens[0]!;
+      if (val > cfg.maxNumber) {
+        return reversed.filter((d) => String(d.concurso).includes(q));
       }
-      const nums = tokens.map((tok) => (/^\d+$/.test(tok) ? Number.parseInt(tok, 10) : NaN)).filter((n) => !Number.isNaN(n));
-      if (nums.length > 0 && nums.every((n) => d.numbers.includes(n))) {
-        return true;
-      }
-      return false;
-    });
-  }, [reversed, query, formatDate]);
+      return reversed.filter((d) => String(d.concurso) === String(val) || d.numbers.includes(val));
+    }
+    return reversed.filter(matchByDateOrDraw);
+  }, [reversed, query, searchMode, formatDate, cfg.maxNumber]);
+
+  const fullPrizeHistory = useMemo(
+    () =>
+      draws.map((draw) => {
+        const topTier =
+          draw.prizeTiers.find((tier) => tier.hits === cfg.drawSize) ?? draw.prizeTiers[0] ?? null;
+        return {
+          concurso: draw.concurso,
+          date: draw.date,
+          topTierWinners: topTier?.winners ?? 0,
+          totalCollected: draw.totalCollected,
+          estimatedNextPrize: draw.estimatedNextPrize,
+        };
+      }),
+    [draws, cfg.drawSize],
+  );
 
   const chartData = useMemo(() => {
-    const pts = stats?.prizeHistory ?? [];
-    if (pts.length <= 240) return pts;
-    const step = Math.ceil(pts.length / 240);
-    return pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
-  }, [stats]);
+    if (fullPrizeHistory.length <= 240) return fullPrizeHistory;
+    const step = Math.ceil(fullPrizeHistory.length / 240);
+    return fullPrizeHistory.filter((_, i) => i % step === 0 || i === fullPrizeHistory.length - 1);
+  }, [fullPrizeHistory]);
 
   if (draws.length === 0) {
     return <EmptyState syncing={syncing} onSyncRecent={onSyncRecent} onSyncFull={onSyncFull} />;
@@ -127,9 +187,43 @@ export function HistoryPage({
               }}
             />
           </div>
-          <span className="badge tabular">
-            {filtered.length.toLocaleString()} {t('draws')}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div className="segmented">
+              <button
+                type="button"
+                className={searchMode === 'all' ? 'active' : ''}
+                onClick={() => {
+                  setSearchMode('all');
+                  setPage(1);
+                }}
+              >
+                {t('searchModeAll')}
+              </button>
+              <button
+                type="button"
+                className={searchMode === 'concurso' ? 'active' : ''}
+                onClick={() => {
+                  setSearchMode('concurso');
+                  setPage(1);
+                }}
+              >
+                {t('searchModeDraw')}
+              </button>
+              <button
+                type="button"
+                className={searchMode === 'numbers' ? 'active' : ''}
+                onClick={() => {
+                  setSearchMode('numbers');
+                  setPage(1);
+                }}
+              >
+                {t('searchModeNumbers')}
+              </button>
+            </div>
+            <span className="badge tabular">
+              {filtered.length.toLocaleString()} {t('draws')}
+            </span>
+          </div>
         </div>
 
         <div className="table-wrap">

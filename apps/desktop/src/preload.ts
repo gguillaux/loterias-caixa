@@ -1,8 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
+export type CaixaIpcResult =
+  | { ok: true; data: unknown }
+  | { ok: false; status?: number; message: string; aborted?: boolean };
+
 export interface DesktopAPI {
   isElectron: true;
-  fetchCaixa: (url: string) => Promise<unknown>;
+  fetchCaixa: (url: string, requestId?: string) => Promise<CaixaIpcResult>;
+  abortCaixaFetch: (requestId: string) => Promise<void>;
   saveTextFile: (options: {
     defaultName: string;
     content: string;
@@ -15,7 +20,8 @@ export interface DesktopAPI {
 
 const api: DesktopAPI = {
   isElectron: true,
-  fetchCaixa: (url) => ipcRenderer.invoke('caixa:fetch', url),
+  fetchCaixa: (url, requestId) => ipcRenderer.invoke('caixa:fetch', url, requestId),
+  abortCaixaFetch: (requestId) => ipcRenderer.invoke('caixa:abort', requestId),
   saveTextFile: (options) => ipcRenderer.invoke('file:save', options),
   openTextFile: (options) => ipcRenderer.invoke('file:open', options),
 };

@@ -109,4 +109,28 @@ describe('runWalkForwardBacktest', () => {
     expect(r1.modelAvgHits).toBeGreaterThan(0);
     expect(r1.randomAvgHits).toBeGreaterThan(0);
   });
+
+  it('handles discontinuous concurso gaps cleanly without NaN or inflated scores', () => {
+    const first = createDeterministicDraws(25);
+    const second = createDeterministicDraws(25).map((d) => ({ ...d, concurso: d.concurso + 500 }));
+    const gapped = [...first, ...second];
+
+    const pred = computePrediction('lotofacil', gapped, { model: 'ensemble' });
+    expect(pred.numbers).toHaveLength(25);
+    for (const item of pred.numbers) {
+      expect(Number.isFinite(item.score)).toBe(true);
+      expect(item.score).toBeGreaterThanOrEqual(0);
+      expect(item.score).toBeLessThanOrEqual(100);
+    }
+
+    const bt = runWalkForwardBacktest('lotofacil', gapped, {
+      model: 'ensemble',
+      testDraws: 30,
+      seed: 7,
+    });
+    // For 50 total draws, minWarmup = min(30, floor(50/2)) = 25, leaving 25 evaluated draws.
+    expect(bt.evaluatedDraws).toBe(25);
+    expect(Number.isFinite(bt.modelAvgHits)).toBe(true);
+    expect(Number.isFinite(bt.randomAvgHits)).toBe(true);
+  });
 });
