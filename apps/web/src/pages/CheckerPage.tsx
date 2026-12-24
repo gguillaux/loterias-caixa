@@ -11,6 +11,7 @@ import {
 } from '@loterias/core';
 import { BookmarkPlus, CheckCircle2, Download, Shuffle, Trash2, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { ConceptLabel } from '../components/InfoTooltip';
 import { LotteryGrid, type GridCellState } from '../components/LotteryGrid';
 import { useI18n } from '../i18n/I18nContext';
 import { openTextFile, saveTextFile } from '../services/platform';
@@ -185,7 +186,9 @@ export function CheckerPage({
         {/* Check Results */}
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">{t('prizeHistoryCounts')}</h3>
+            <h3 className="card-title">
+              <ConceptLabel concept="completeBet" label={t('prizeHistoryCounts')} />
+            </h3>
             {latestDraw && (
               <span className="badge badge-accent tabular">
                 #{latestDraw.concurso} ({formatDate(latestDraw.date)})

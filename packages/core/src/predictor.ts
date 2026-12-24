@@ -613,3 +613,151 @@ export function runWalkForwardBacktest(
     series,
   };
 }
+
+export interface BetsBacktestOptions {
+  model?: PredictionModelId;
+  testDraws?: number;
+  seed?: number;
+}
+
+/**
+ * Evaluates an explicit set of candidate bets (e.g. generated smart bets) against
+ * the most recent historical draws, compared against the same number of uniform
+ * random tickets of the same size.
+ */
+export function runBetsBacktest(
+  game: GameId,
+  bets: number[][],
+  allDraws: Draw[],
+  options: BetsBacktestOptions = {},
+): BacktestResult {
+  const cfg = getGameConfig(game);
+  const draws = sortAndDeduplicateDraws(allDraws);
+  const N = cfg.numberCount;
+  const prizeSet = new Set(cfg.prizeHits);
+
+  const modelTierCounts: Record<number, number> = {};
+  const randomTierCounts: Record<number, number> = {};
+  for (const h of cfg.prizeHits) {
+    modelTierCounts[h] = 0;
+    randomTierCounts[h] = 0;
+  }
+
+  const sanitizedBets = bets
+    .map((bet) =>
+      Array.from(
+        new Set(
+          bet.filter(
+            (n) => Number.isInteger(n) && n >= cfg.minNumber && n <= cfg.maxNumber,
+          ),
+        ),
+      ),
+    )
+    .filter((b) => b.length > 0);
+
+  const betSize = sanitizedBets[0]?.length ?? cfg.defaultBetSize;
+  const model = options.model ?? 'ensemble';
+
+  if (draws.length === 0 || sanitizedBets.length === 0) {
+    return {
+      game,
+      model,
+      evaluatedDraws: 0,
+      betSize,
+      modelTierCounts,
+      randomTierCounts,
+      modelTotalPrizeHits: 0,
+      randomTotalPrizeHits: 0,
+      modelAvgHits: 0,
+      randomAvgHits: 0,
+      series: [],
+    };
+  }
+
+  const desiredTest = Math.max(1, Math.min(500, Math.trunc(options.testDraws ?? 100)));
+  const startIdx = Math.max(0, draws.length - desiredTest);
+  const rng = createRng(options.seed ?? 20261222);
+  const allIndices = Array.from({ length: N }, (_, i) => i);
+  const actualMask = new Uint8Array(N);
+  const betMasks = sanitizedBets.map((bet) => {
+    const mask = new Uint8Array(N);
+    for (const n of bet) {
+      mask[numberToIndex(game, n)] = 1;
+    }
+    return {
+      mask,
+      isComplete: bet.length >= cfg.minBetSize && bet.length <= cfg.maxBetSize,
+    };
+  });
+  const isRandomComplete = betSize >= cfg.minBetSize && betSize <= cfg.maxBetSize;
+  const betCount = sanitizedBets.length;
+
+  let modelTotalHits = 0;
+  let randomTotalHits = 0;
+  let modelTotalPrizeHits = 0;
+  let randomTotalPrizeHits = 0;
+  const series: BacktestSeriesPoint[] = [];
+
+  for (let dIdx = startIdx; dIdx < draws.length; dIdx++) {
+    const draw = draws[dIdx]!;
+    actualMask.fill(0);
+    for (let i = 0; i < draw.numbers.length; i++) {
+      actualMask[numberToIndex(game, draw.numbers[i]!)] = 1;
+    }
+
+    let bestModelHits = 0;
+    for (let b = 0; b < betCount; b++) {
+      const entry = betMasks[b]!;
+      let hits = 0;
+      for (let i = 0; i < draw.numbers.length; i++) {
+        if (entry.mask[numberToIndex(game, draw.numbers[i]!)] === 1) hits++;
+      }
+      modelTotalHits += hits;
+      if (hits > bestModelHits) bestModelHits = hits;
+      if (prizeSet.has(hits) && (hits !== 0 || entry.isComplete)) {
+        modelTierCounts[hits] = (modelTierCounts[hits] ?? 0) + 1;
+        modelTotalPrizeHits++;
+      }
+    }
+
+    let bestRandomHits = 0;
+    for (let b = 0; b < betCount; b++) {
+      const pool = allIndices.slice();
+      let hits = 0;
+      const pickCount = Math.min(betSize, N);
+      for (let i = 0; i < pickCount; i++) {
+        const j = i + Math.floor(rng() * (N - i));
+        const chosen = pool[j]!;
+        pool[j] = pool[i]!;
+        if (actualMask[chosen] === 1) hits++;
+      }
+      randomTotalHits += hits;
+      if (hits > bestRandomHits) bestRandomHits = hits;
+      if (prizeSet.has(hits) && (hits !== 0 || isRandomComplete)) {
+        randomTierCounts[hits] = (randomTierCounts[hits] ?? 0) + 1;
+        randomTotalPrizeHits++;
+      }
+    }
+
+    series.push({
+      concurso: draw.concurso,
+      modelHits: bestModelHits,
+      randomHits: bestRandomHits,
+    });
+  }
+
+  const totalTickets = series.length * betCount;
+  return {
+    game,
+    model,
+    evaluatedDraws: series.length,
+    betSize,
+    modelTierCounts,
+    randomTierCounts,
+    modelTotalPrizeHits,
+    randomTotalPrizeHits,
+    modelAvgHits: totalTickets > 0 ? modelTotalHits / totalTickets : 0,
+    randomAvgHits: totalTickets > 0 ? randomTotalHits / totalTickets : 0,
+    series,
+  };
+}

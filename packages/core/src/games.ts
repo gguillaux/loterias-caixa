@@ -15,6 +15,7 @@ export const GAMES: Record<GameId, GameConfig> = {
     gridCols: 5,
     prizeHits: [15, 14, 13, 12, 11],
     accentColor: '#930089',
+    sumBucketSize: 15,
   },
   lotomania: {
     id: 'lotomania',
@@ -30,10 +31,31 @@ export const GAMES: Record<GameId, GameConfig> = {
     gridCols: 10,
     prizeHits: [20, 19, 18, 17, 16, 15, 0],
     accentColor: '#f78100',
+    sumBucketSize: 80,
+  },
+  megasena: {
+    id: 'megasena',
+    name: 'Mega-Sena',
+    minNumber: 1,
+    maxNumber: 60,
+    numberCount: 60,
+    drawSize: 6,
+    defaultBetSize: 6,
+    minBetSize: 6,
+    maxBetSize: 20,
+    gridRows: 6,
+    gridCols: 10,
+    prizeHits: [6, 5, 4],
+    accentColor: '#209869',
+    sumBucketSize: 25,
   },
 };
 
-export const GAME_IDS: GameId[] = ['lotofacil', 'lotomania'];
+export const GAME_IDS: GameId[] = ['lotofacil', 'lotomania', 'megasena'];
+
+export function isGameId(value: unknown): value is GameId {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(GAMES, value);
+}
 
 export function getGameConfig(game: GameId): GameConfig {
   const cfg = GAMES[game];

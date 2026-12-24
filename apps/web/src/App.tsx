@@ -1,6 +1,7 @@
-import { type Draw, type GameId, type SavedBet, type StatsReport } from '@loterias/core';
+import { GAME_IDS, GAMES, type Draw, type GameId, type SavedBet, type StatsReport } from '@loterias/core';
 import {
   BarChart3,
+  BookOpen,
   CheckSquare,
   Download,
   Globe,
@@ -10,6 +11,7 @@ import {
   RefreshCw,
   Sparkles,
   Sun,
+  Trophy,
   X,
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
@@ -35,6 +37,9 @@ const DashboardPage = lazy(() =>
 const StatisticsPage = lazy(() =>
   import('./pages/StatisticsPage').then((m) => ({ default: m.StatisticsPage })),
 );
+const PrizesPage = lazy(() =>
+  import('./pages/PrizesPage').then((m) => ({ default: m.PrizesPage })),
+);
 const PredictorPage = lazy(() =>
   import('./pages/PredictorPage').then((m) => ({ default: m.PredictorPage })),
 );
@@ -44,8 +49,11 @@ const CheckerPage = lazy(() =>
 const HistoryPage = lazy(() =>
   import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })),
 );
+const DocsPage = lazy(() =>
+  import('./pages/DocsPage').then((m) => ({ default: m.DocsPage })),
+);
 
-type TabId = 'dashboard' | 'stats' | 'predictor' | 'checker' | 'history';
+type TabId = 'dashboard' | 'stats' | 'prizes' | 'predictor' | 'checker' | 'history' | 'docs';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -343,9 +351,11 @@ export function App() {
   const navItems: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'dashboard', label: t('navDashboard'), icon: LayoutDashboard },
     { id: 'stats', label: t('navStats'), icon: BarChart3 },
+    { id: 'prizes', label: t('navPrizes'), icon: Trophy },
     { id: 'predictor', label: t('navPredictor'), icon: Sparkles },
     { id: 'checker', label: t('navChecker'), icon: CheckSquare },
     { id: 'history', label: t('navHistory'), icon: History },
+    { id: 'docs', label: t('navDocs'), icon: BookOpen },
   ];
 
   const activeTitle = navItems.find((n) => n.id === tab)?.label ?? t('appTitle');
@@ -366,24 +376,19 @@ export function App() {
         </div>
 
         <div className="game-switcher" role="tablist" aria-label="Loteria">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={game === 'lotofacil'}
-            className={`game-btn ${game === 'lotofacil' ? 'active' : ''}`}
-            onClick={() => setGame('lotofacil')}
-          >
-            Lotofácil
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={game === 'lotomania'}
-            className={`game-btn ${game === 'lotomania' ? 'active' : ''}`}
-            onClick={() => setGame('lotomania')}
-          >
-            Lotomania
-          </button>
+          {GAME_IDS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={game === id}
+              className={`game-btn ${game === id ? 'active' : ''}`}
+              onClick={() => setGame(id)}
+            >
+              <span className="game-dot" style={{ background: GAMES[id].accentColor }} />
+              {GAMES[id].name}
+            </button>
+          ))}
         </div>
 
         <nav className="nav-list" aria-label="Main navigation">
@@ -426,9 +431,7 @@ export function App() {
         <header className="topbar">
           <div className="topbar-left">
             <h1 className="topbar-title">{activeTitle}</h1>
-            <span className="badge badge-accent">
-              {game === 'lotofacil' ? 'Lotofácil' : 'Lotomania'}
-            </span>
+            <span className="badge badge-accent">{GAMES[game].name}</span>
           </div>
 
           <div className="topbar-actions">
@@ -464,7 +467,7 @@ export function App() {
         {syncProgress && (
           <div className="sync-banner" role="status">
             <span className="tabular" style={{ fontWeight: 600, flex: syncProgress.status === 'syncing' ? undefined : 1 }}>
-              [{syncProgress.game === 'lotofacil' ? 'Lotofácil' : 'Lotomania'}]{' '}
+              [{GAMES[syncProgress.game].name}]{' '}
               {syncProgress.status === 'fetching_latest'
                 ? t('fetchingLatest')
                 : syncProgress.status === 'syncing'
@@ -522,6 +525,17 @@ export function App() {
                 onSyncFull={() => handleSync('full')}
               />
             )}
+            {tab === 'prizes' && (
+              <PrizesPage
+                game={game}
+                stats={effectiveStats}
+                windowSize={windowSize}
+                onWindowChange={setWindowSize}
+                syncing={isSyncing}
+                onSyncRecent={() => handleSync('recent')}
+                onSyncFull={() => handleSync('full')}
+              />
+            )}
             {tab === 'predictor' && (
               <PredictorPage
                 game={game}
@@ -556,6 +570,7 @@ export function App() {
                 onSyncFull={() => handleSync('full')}
               />
             )}
+            {tab === 'docs' && <DocsPage />}
           </Suspense>
         </main>
       </div>

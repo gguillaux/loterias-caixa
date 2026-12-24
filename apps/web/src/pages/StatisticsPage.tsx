@@ -1,4 +1,4 @@
-import { formatNumber, type GameId, type StatsReport } from '@loterias/core';
+import { formatNumber, getGameConfig, type GameId, type StatsReport } from '@loterias/core';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
@@ -11,6 +11,7 @@ import {
   YAxis,
 } from 'recharts';
 import { EmptyState } from '../components/EmptyState';
+import { ConceptLabel, InfoTip } from '../components/InfoTooltip';
 import { LotteryGrid, type GridCellState } from '../components/LotteryGrid';
 import { useI18n } from '../i18n/I18nContext';
 
@@ -38,12 +39,13 @@ export function StatisticsPage({
   onSyncFull,
 }: StatisticsPageProps) {
   const { t, locale, formatPercent } = useI18n();
+  const cfg = getGameConfig(game);
   const [mode, setMode] = useState<HeatmapMode>('frequency');
-  const [selectedNum, setSelectedNum] = useState<number>(game === 'lotofacil' ? 1 : 0);
+  const [selectedNum, setSelectedNum] = useState<number>(cfg.minNumber);
 
   useEffect(() => {
-    setSelectedNum(game === 'lotofacil' ? 1 : 0);
-  }, [game]);
+    setSelectedNum(cfg.minNumber);
+  }, [game, cfg.minNumber]);
 
   const cellMap = useMemo(() => {
     const map = new Map<number, GridCellState>();
@@ -122,20 +124,29 @@ export function StatisticsPage({
             {stats.totalDraws.toLocaleString(locale)} {t('draws')}
           </span>
           <span className="badge tabular">
-            {t('varianceLabel')}: {stats.summaryMetrics.avgVariance.toFixed(1)}
+            <ConceptLabel
+              concept="variance"
+              label={`${t('varianceLabel')}: ${stats.summaryMetrics.avgVariance.toFixed(1)}`}
+            />
           </span>
         </div>
 
         <div className="segmented">
-          <button type="button" className={mode === 'frequency' ? 'active' : ''} onClick={() => setMode('frequency')}>
-            {t('viewFrequency')}
-          </button>
-          <button type="button" className={mode === 'delay' ? 'active' : ''} onClick={() => setMode('delay')}>
-            {t('viewDelay')}
-          </button>
-          <button type="button" className={mode === 'zscore' ? 'active' : ''} onClick={() => setMode('zscore')}>
-            {t('viewZScore')}
-          </button>
+          <InfoTip concept="expectedFreq">
+            <button type="button" className={mode === 'frequency' ? 'active' : ''} onClick={() => setMode('frequency')}>
+              {t('viewFrequency')}
+            </button>
+          </InfoTip>
+          <InfoTip concept="currentDelay">
+            <button type="button" className={mode === 'delay' ? 'active' : ''} onClick={() => setMode('delay')}>
+              {t('viewDelay')}
+            </button>
+          </InfoTip>
+          <InfoTip concept="zScore">
+            <button type="button" className={mode === 'zscore' ? 'active' : ''} onClick={() => setMode('zscore')}>
+              {t('viewZScore')}
+            </button>
+          </InfoTip>
         </div>
       </div>
 
@@ -198,16 +209,18 @@ export function StatisticsPage({
                 {selectedStat.count} ({formatPercent(selectedStat.frequency, 1)})
               </div>
               <div className="kpi-sub tabular">
-                {t('expected')}: {formatPercent(selectedStat.expectedFrequency, 1)}
+                <ConceptLabel concept="expectedFreq" label={`${t('expected')}: ${formatPercent(selectedStat.expectedFrequency, 1)}`} />
               </div>
             </div>
             <div>
-              <div className="kpi-label">{t('currentDelay')}</div>
+              <div className="kpi-label">
+                <ConceptLabel concept="currentDelay" label={t('currentDelay')} />
+              </div>
               <div className="kpi-value tabular" style={{ fontSize: '1.2rem' }}>
                 {selectedStat.currentDelay}
               </div>
               <div className="kpi-sub tabular">
-                {t('meanGap')}: {selectedStat.meanGap.toFixed(2)}
+                <ConceptLabel concept="meanGap" label={`${t('meanGap')}: ${selectedStat.meanGap.toFixed(2)}`} />
               </div>
             </div>
             <div>
@@ -231,7 +244,9 @@ export function StatisticsPage({
           </div>
 
           <div>
-            <div className="kpi-label">{t('topFollowers')}</div>
+            <div className="kpi-label">
+              <ConceptLabel concept="markov" label={t('topFollowers')} />
+            </div>
             <div className="balls-row">
               {followers.map((n) => (
                 <button
@@ -261,7 +276,12 @@ export function StatisticsPage({
           <ResponsiveContainer>
             <BarChart data={freqChartData}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-              <XAxis dataKey="name" stroke="var(--text-muted)" fontSize={11} interval={game === 'lotomania' ? 4 : 0} />
+              <XAxis
+                dataKey="name"
+                stroke="var(--text-muted)"
+                fontSize={11}
+                interval={cfg.numberCount > 60 ? 4 : cfg.numberCount > 30 ? 2 : 0}
+              />
               <YAxis stroke="var(--text-muted)" fontSize={11} unit="%" />
               <Tooltip
                 contentStyle={{
@@ -281,7 +301,9 @@ export function StatisticsPage({
       <section className="grid-2">
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">{t('oddEvenDist')}</h3>
+            <h3 className="card-title">
+              <ConceptLabel concept="oddEven" label={t('oddEvenDist')} />
+            </h3>
             <span className="card-subtitle tabular">{t('avgShort')} {stats.summaryMetrics.avgOdd.toFixed(2)}</span>
           </div>
           <div style={{ width: '100%', height: 220 }}>
@@ -299,7 +321,9 @@ export function StatisticsPage({
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">{t('sumDist')}</h3>
+            <h3 className="card-title">
+              <ConceptLabel concept="sum" label={t('sumDist')} />
+            </h3>
             <span className="card-subtitle tabular">
               {t('avgShort')} {stats.summaryMetrics.avgSum.toFixed(1)} ± {stats.summaryMetrics.stdSum.toFixed(1)}
             </span>
@@ -319,7 +343,9 @@ export function StatisticsPage({
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">{t('frameDist')}</h3>
+            <h3 className="card-title">
+              <ConceptLabel concept="frame" label={t('frameDist')} />
+            </h3>
             <span className="card-subtitle tabular">{t('avgShort')} {stats.summaryMetrics.avgFrame.toFixed(2)}</span>
           </div>
           <div style={{ width: '100%', height: 220 }}>
@@ -337,7 +363,9 @@ export function StatisticsPage({
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">{t('repeatDist')}</h3>
+            <h3 className="card-title">
+              <ConceptLabel concept="repeats" label={t('repeatDist')} />
+            </h3>
             <span className="card-subtitle tabular">{t('avgShort')} {stats.summaryMetrics.avgRepeat.toFixed(2)}</span>
           </div>
           <div style={{ width: '100%', height: 220 }}>
@@ -355,7 +383,9 @@ export function StatisticsPage({
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">{t('primeDist')}</h3>
+            <h3 className="card-title">
+              <ConceptLabel concept="primes" label={t('primeDist')} />
+            </h3>
           </div>
           <div style={{ width: '100%', height: 220 }}>
             <ResponsiveContainer>
@@ -372,7 +402,9 @@ export function StatisticsPage({
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">{t('fibonacciDist')}</h3>
+            <h3 className="card-title">
+              <ConceptLabel concept="fibonacci" label={t('fibonacciDist')} />
+            </h3>
           </div>
           <div style={{ width: '100%', height: 220 }}>
             <ResponsiveContainer>
@@ -389,7 +421,9 @@ export function StatisticsPage({
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">{t('consecDist')}</h3>
+            <h3 className="card-title">
+              <ConceptLabel concept="consecutive" label={t('consecDist')} />
+            </h3>
           </div>
           <div style={{ width: '100%', height: 220 }}>
             <ResponsiveContainer>
@@ -408,7 +442,9 @@ export function StatisticsPage({
       {/* Top Co-Occurring Pairs */}
       <section className="card">
         <div className="card-header">
-          <h3 className="card-title">{t('topPairs')}</h3>
+          <h3 className="card-title">
+            <ConceptLabel concept="pairs" label={t('topPairs')} />
+          </h3>
         </div>
         <div className="table-wrap">
           <table>

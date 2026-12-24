@@ -131,4 +131,30 @@ describe('CSV and manual parsing', () => {
     expect(parseBetsCsv('lotofacil', csv, { strictBetSize: true })[0]?.name).toBe('Full');
     expect(parseBetsCsv('lotomania', csv, { strictBetSize: true })).toHaveLength(0);
   });
+
+  it('checks Mega-Sena Quadra, Quina, Sena and strictBetSize (6..20)', () => {
+    const draw: Draw = {
+      game: 'megasena',
+      concurso: 3099,
+      date: '2026-12-15',
+      nextDate: null,
+      numbers: [28, 30, 33, 43, 51, 57],
+      drawOrder: [57, 28, 43, 30, 51, 33],
+      accumulated: false,
+      totalCollected: 0,
+      estimatedNextPrize: 0,
+      accumulatedNextPrize: 0,
+      prizeTiers: [],
+      location: 'SP',
+    };
+    const res = checkBetAgainstHistory('megasena', [1, 2, 28, 30, 33, 43], [draw]);
+    expect(res.isCompleteBet).toBe(true);
+    expect(res.latestHitCount).toBe(4);
+    expect(res.tierCounts[4]).toBe(1);
+    expect(res.tierCounts[5]).toBe(0);
+    expect(res.tierCounts[6]).toBe(0);
+
+    const csv = ['Short,01,02,03,04,05', 'Valid,01,02,03,04,05,06'].join('\n');
+    expect(parseBetsCsv('megasena', csv, { strictBetSize: true })).toHaveLength(1);
+  });
 });

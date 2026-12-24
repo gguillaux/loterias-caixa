@@ -127,11 +127,17 @@ function parsePrizeTiers(raw: unknown): PrizeTier[] {
     const rec = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
     const description = typeof rec.descricaoFaixa === 'string' ? rec.descricaoFaixa.trim() : '';
     const hitsMatch = /(\d+)\s*acerto/i.exec(description);
-    const hits = hitsMatch ? Number.parseInt(hitsMatch[1] ?? '', 10) : null;
+    let hits: number | null = hitsMatch ? Number.parseInt(hitsMatch[1] ?? '', 10) : null;
+    if (hits === null || !Number.isInteger(hits)) {
+      if (/\bsena\b/i.test(description)) hits = 6;
+      else if (/\bquina\b/i.test(description)) hits = 5;
+      else if (/\bquadra\b/i.test(description)) hits = 4;
+      else hits = null;
+    }
     return {
       faixa: toFiniteNumber(rec.faixa) || idx + 1,
       description,
-      hits: Number.isInteger(hits) ? hits : null,
+      hits: hits !== null && Number.isInteger(hits) ? hits : null,
       winners: Math.max(0, Math.trunc(toFiniteNumber(rec.numeroDeGanhadores))),
       prize: Math.max(0, toFiniteNumber(rec.valorPremio)),
     };

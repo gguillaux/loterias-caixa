@@ -12,7 +12,7 @@ export default defineConfig({
         name: 'Loterias Caixa Analytics',
         short_name: 'Loterias',
         description:
-          'Estatísticas históricas, análise de tendências e conferidor offline para Lotofácil e Lotomania.',
+          'Estatísticas históricas, média de prêmios, análise de tendências e conferidor offline para Lotofácil, Lotomania e Mega-Sena.',
         theme_color: '#111827',
         background_color: '#0b1020',
         display: 'standalone',

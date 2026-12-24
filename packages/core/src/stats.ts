@@ -6,6 +6,8 @@ import type {
   NumberStat,
   PairStat,
   PrizeHistoryPoint,
+  PrizeTierSeriesPoint,
+  PrizeTierStat,
   StatsReport,
 } from './types.js';
 
@@ -101,7 +103,7 @@ function buildCountDistribution(counts: Map<number, number>, total: number): Dis
 
 function buildSumBuckets(sums: number[], game: GameId): DistributionItem[] {
   if (sums.length === 0) return [];
-  const bucketSize = game === 'lotofacil' ? 15 : 80;
+  const bucketSize = getGameConfig(game).sumBucketSize;
   const buckets = new Map<number, number>();
   for (const s of sums) {
     const start = Math.floor(s / bucketSize) * bucketSize;
@@ -422,6 +424,95 @@ export function computeStats(
 
   const lastDraw = draws[totalDraws - 1] ?? null;
 
+function computeMedian(sortedValues: number[]): number {
+  const n = sortedValues.length;
+  if (n === 0) return 0;
+  const mid = Math.floor(n / 2);
+  if (n % 2 === 1) {
+    return sortedValues[mid] ?? 0;
+  }
+  return ((sortedValues[mid - 1] ?? 0) + (sortedValues[mid] ?? 0)) / 2;
+}
+
+function downsampleSeries<T>(points: T[], maxPoints = 200): T[] {
+  if (points.length <= maxPoints) return points;
+  const step = (points.length - 1) / (maxPoints - 1);
+  const out: T[] = [];
+  for (let i = 0; i < maxPoints; i++) {
+    const idx = i === maxPoints - 1 ? points.length - 1 : Math.round(i * step);
+    const pt = points[idx];
+    if (pt !== undefined) out.push(pt);
+  }
+  return out;
+}
+
+function computePrizeTierStats(game: GameId, draws: Draw[]): PrizeTierStat[] {
+  const cfg = getGameConfig(game);
+  return cfg.prizeHits.map((hits) => {
+    let description = `${hits} acertos`;
+    let drawsWithTier = 0;
+    let drawsWithWinners = 0;
+    let totalWinners = 0;
+    let totalPaid = 0;
+    let minPrizeWhenWon = Infinity;
+    let maxPrizeWhenWon = 0;
+    let maxPrizeConcurso: number | null = null;
+    let maxPrizeDate: string | null = null;
+    const paidPrizes: number[] = [];
+    const series: PrizeTierSeriesPoint[] = [];
+
+    for (const draw of draws) {
+      const tier = draw.prizeTiers.find((t) => t.hits === hits);
+      if (!tier) continue;
+      drawsWithTier++;
+      if (tier.description) {
+        description = tier.description;
+      }
+      totalWinners += tier.winners;
+      if (tier.winners > 0 && tier.prize > 0) {
+        drawsWithWinners++;
+        paidPrizes.push(tier.prize);
+        totalPaid += tier.winners * tier.prize;
+        if (tier.prize < minPrizeWhenWon) minPrizeWhenWon = tier.prize;
+        if (tier.prize > maxPrizeWhenWon) {
+          maxPrizeWhenWon = tier.prize;
+          maxPrizeConcurso = draw.concurso;
+          maxPrizeDate = draw.date;
+        }
+        series.push({
+          concurso: draw.concurso,
+          date: draw.date,
+          prize: tier.prize,
+          winners: tier.winners,
+        });
+      }
+    }
+
+    const sortedPrizes = paidPrizes.slice().sort((a, b) => a - b);
+    const sumPaidPrizes = paidPrizes.reduce((acc, p) => acc + p, 0);
+
+    return {
+      hits,
+      description,
+      drawsWithTier,
+      drawsWithWinners,
+      winDrawRate: drawsWithTier > 0 ? drawsWithWinners / drawsWithTier : 0,
+      avgPrizeWhenWon: paidPrizes.length > 0 ? sumPaidPrizes / paidPrizes.length : 0,
+      medianPrizeWhenWon: computeMedian(sortedPrizes),
+      minPrizeWhenWon: paidPrizes.length > 0 ? minPrizeWhenWon : 0,
+      maxPrizeWhenWon,
+      maxPrizeConcurso,
+      maxPrizeDate,
+      avgWinnersPerDraw: drawsWithTier > 0 ? totalWinners / drawsWithTier : 0,
+      totalWinners,
+      totalPaid,
+      series: downsampleSeries(series, 200),
+    };
+  });
+}
+
+  const prizeTierStats = computePrizeTierStats(game, draws);
+
   return {
     game,
     totalDraws,
@@ -455,5 +546,6 @@ export function computeStats(
     topPairs,
     transitionTopNext,
     prizeHistory,
+    prizeTierStats,
   };
 }

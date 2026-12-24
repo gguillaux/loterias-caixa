@@ -1,6 +1,7 @@
 import { formatNumber, type Draw, type GameId, type StatsReport } from '@loterias/core';
 import { Download, Flame, Hourglass, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState';
+import { ConceptLabel, InfoTip } from '../components/InfoTooltip';
 import { useI18n } from '../i18n/I18nContext';
 
 interface DashboardPageProps {
@@ -125,7 +126,9 @@ export function DashboardPage({
         </div>
 
         <div className="card">
-          <div className="kpi-label">{t('chiSquareVerdict')}</div>
+          <div className="kpi-label">
+            <ConceptLabel concept="chiSquare" label={t('chiSquareVerdict')} />
+          </div>
           <div className="kpi-value" style={{ fontSize: '1.2rem' }}>
             {stats ? (
               <span
@@ -207,7 +210,7 @@ export function DashboardPage({
             <div className="card-header">
               <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                 <Flame size={17} color="#ef4444" />
-                {t('topHot')}
+                <ConceptLabel concept="zScore" label={t('topHot')} />
               </h3>
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
@@ -238,7 +241,7 @@ export function DashboardPage({
             <div className="card-header">
               <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                 <Hourglass size={17} color="#f59e0b" />
-                {t('topOverdue')}
+                <ConceptLabel concept="currentDelay" label={t('topOverdue')} />
               </h3>
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
@@ -261,7 +264,11 @@ export function DashboardPage({
                       {item.currentDelay} {t('draws')}
                     </div>
                     <div style={{ color: 'var(--text-muted)' }}>
-                      {t('avgShort')} {item.meanGap.toFixed(1)}
+                      <InfoTip concept="meanGap">
+                        <span>
+                          {t('avgShort')} {item.meanGap.toFixed(1)}
+                        </span>
+                      </InfoTip>
                     </div>
                   </div>
                 </div>

@@ -1,4 +1,4 @@
-export type GameId = 'lotofacil' | 'lotomania';
+export type GameId = 'lotofacil' | 'lotomania' | 'megasena';
 
 export interface GameConfig {
   id: GameId;
@@ -14,6 +14,7 @@ export interface GameConfig {
   gridCols: number;
   prizeHits: number[];
   accentColor: string;
+  sumBucketSize: number;
 }
 
 export interface PrizeTier {
@@ -81,6 +82,31 @@ export interface PrizeHistoryPoint {
   accumulated: boolean;
 }
 
+export interface PrizeTierSeriesPoint {
+  concurso: number;
+  date: string;
+  prize: number;
+  winners: number;
+}
+
+export interface PrizeTierStat {
+  hits: number;
+  description: string;
+  drawsWithTier: number;
+  drawsWithWinners: number;
+  winDrawRate: number;
+  avgPrizeWhenWon: number;
+  medianPrizeWhenWon: number;
+  minPrizeWhenWon: number;
+  maxPrizeWhenWon: number;
+  maxPrizeConcurso: number | null;
+  maxPrizeDate: string | null;
+  avgWinnersPerDraw: number;
+  totalWinners: number;
+  totalPaid: number;
+  series: PrizeTierSeriesPoint[];
+}
+
 export interface StatsReport {
   game: GameId;
   totalDraws: number;
@@ -114,6 +140,7 @@ export interface StatsReport {
   topPairs: PairStat[];
   transitionTopNext: Record<number, number[]>;
   prizeHistory: PrizeHistoryPoint[];
+  prizeTierStats: PrizeTierStat[];
 }
 
 export type PredictionModelId = 'frequency' | 'overdue' | 'markov' | 'ensemble';

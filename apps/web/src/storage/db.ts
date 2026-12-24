@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import { getGameConfig, type DatabaseSnapshot, type Draw, type GameId, type PrizeTier, type SavedBet } from '@loterias/core';
+import { getGameConfig, isGameId, type DatabaseSnapshot, type Draw, type GameId, type PrizeTier, type SavedBet } from '@loterias/core';
 
 interface MetaRecord {
   key: string;
@@ -132,7 +132,7 @@ export async function exportDatabaseSnapshot(): Promise<DatabaseSnapshot> {
 }
 
 function isValidGame(value: unknown): value is GameId {
-  return value === 'lotofacil' || value === 'lotomania';
+  return isGameId(value);
 }
 
 function toSafeNonNegNumber(value: unknown): number {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computePrediction,
   generateSmartBets,
+  runBetsBacktest,
   runWalkForwardBacktest,
 } from '../src/index.js';
 import type { Draw } from '../src/types.js';
@@ -158,5 +159,116 @@ describe('runWalkForwardBacktest', () => {
     const report = computePrediction('lotofacil', draws, { model: 'overdue' });
     const num1 = report.numbers.find((n) => n.number === 1)!;
     expect(num1.factors.overdue).toBeGreaterThan(70);
+  });
+});
+
+describe('runBetsBacktest', () => {
+  it('produces different results for different bet sets and seeds', () => {
+    const draws = createDeterministicDraws(40);
+    const betA = [Array.from({ length: 15 }, (_, i) => i + 1)];
+    const betB = [Array.from({ length: 15 }, (_, i) => i + 11)];
+
+    const rA1 = runBetsBacktest('lotofacil', betA, draws, { testDraws: 20, seed: 10 });
+    const rA2 = runBetsBacktest('lotofacil', betA, draws, { testDraws: 20, seed: 10 });
+    const rA3 = runBetsBacktest('lotofacil', betA, draws, { testDraws: 20, seed: 99 });
+    const rB = runBetsBacktest('lotofacil', betB, draws, { testDraws: 20, seed: 10 });
+
+    expect(rA1.evaluatedDraws).toBe(20);
+    expect(rA1).toEqual(rA2);
+    expect(rA1.series).not.toEqual(rB.series);
+    expect(rA1.randomAvgHits).not.toBe(rA3.randomAvgHits);
+  });
+
+  it('counts Lotomania 0-hit prize tier only for complete 50-number bets', () => {
+    const draw: Draw = {
+      game: 'lotomania',
+      concurso: 1,
+      date: '2026-01-01',
+      nextDate: null,
+      numbers: Array.from({ length: 20 }, (_, i) => i + 50), // 50..69
+      drawOrder: Array.from({ length: 20 }, (_, i) => i + 50),
+      accumulated: false,
+      totalCollected: 0,
+      estimatedNextPrize: 0,
+      accumulatedNextPrize: 0,
+      prizeTiers: [],
+      location: 'SP',
+    };
+
+    const fullBet = [Array.from({ length: 50 }, (_, i) => i)]; // 00..49 -> 0 hits
+    const fullRes = runBetsBacktest('lotomania', fullBet, [draw], { testDraws: 1, seed: 5 });
+    expect(fullRes.modelTierCounts[0]).toBe(1);
+    expect(fullRes.modelTotalPrizeHits).toBe(1);
+
+    const shortBet = [[0, 1, 2, 3, 4]]; // incomplete -> 0 hits must NOT count as prize
+    const shortRes = runBetsBacktest('lotomania', shortBet, [draw], { testDraws: 1, seed: 5 });
+    expect(shortRes.modelTierCounts[0]).toBe(0);
+    expect(shortRes.modelTotalPrizeHits).toBe(0);
+  });
+
+  it('supports Mega-Sena prediction, smart bets (6 and 10 numbers), and backtesting', () => {
+    const draws: Draw[] = [];
+    let state = 77;
+    const rand = () => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state / 4294967296;
+    };
+    for (let c = 1; c <= 45; c++) {
+      const pool = Array.from({ length: 60 }, (_, i) => i + 1);
+      const picked: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        picked.push(pool.splice(Math.floor(rand() * pool.length), 1)[0]!);
+      }
+      picked.sort((a, b) => a - b);
+      draws.push({
+        game: 'megasena',
+        concurso: c,
+        date: '2026-01-01',
+        nextDate: null,
+        numbers: picked,
+        drawOrder: picked,
+        accumulated: false,
+        totalCollected: 0,
+        estimatedNextPrize: 0,
+        accumulatedNextPrize: 0,
+        prizeTiers: [],
+        location: 'SP',
+      });
+    }
+
+    const pred = computePrediction('megasena', draws, { model: 'ensemble' });
+    expect(pred.numbers).toHaveLength(60);
+
+    const bets6 = generateSmartBets('megasena', pred, draws[draws.length - 1]!, {
+      count: 3,
+      betSize: 6,
+      seed: 1,
+    });
+    const bets10 = generateSmartBets('megasena', pred, draws[draws.length - 1]!, {
+      count: 2,
+      betSize: 10,
+      seed: 2,
+    });
+    expect(bets6).toHaveLength(3);
+    expect(bets6[0]?.numbers).toHaveLength(6);
+    expect(bets10).toHaveLength(2);
+    expect(bets10[0]?.numbers).toHaveLength(10);
+
+    const wf = runWalkForwardBacktest('megasena', draws, {
+      model: 'ensemble',
+      testDraws: 15,
+      betSize: 6,
+      seed: 3,
+    });
+    expect(wf.evaluatedDraws).toBe(15);
+
+    const bb = runBetsBacktest(
+      'megasena',
+      bets10.map((b) => b.numbers),
+      draws,
+      { testDraws: 15, seed: 4 },
+    );
+    expect(bb.evaluatedDraws).toBe(15);
+    expect(bb.betSize).toBe(10);
   });
 });

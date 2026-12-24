@@ -25,7 +25,9 @@ import {
   YAxis,
 } from 'recharts';
 import { EmptyState } from '../components/EmptyState';
+import { ConceptLabel, InfoTip } from '../components/InfoTooltip';
 import { LotteryGrid, type GridCellState } from '../components/LotteryGrid';
+import type { ConceptId } from '../i18n/glossary';
 import { useI18n } from '../i18n/I18nContext';
 import type { TranslationKey } from '../i18n/translations';
 import { analyticsWorker } from '../services/workerClient';
@@ -79,15 +81,37 @@ export function PredictorPage({
   const [genEmptyMsg, setGenEmptyMsg] = useState(false);
 
   const [testDraws, setTestDraws] = useState<number>(100);
+  const [backtestMode, setBacktestMode] = useState<'model' | 'bets'>('model');
   const [backtest, setBacktest] = useState<BacktestResult | null>(null);
+  const [backtestMeta, setBacktestMeta] = useState<{
+    mode: 'model' | 'bets';
+    runNumber: number;
+    signature: string;
+  } | null>(null);
+  const [backtestRunCount, setBacktestRunCount] = useState<number>(0);
   const [backtesting, setBacktesting] = useState(false);
+
+  const betsSignature = useMemo(
+    () => generatedBets.map((b) => b.numbers.join(',')).join('|'),
+    [generatedBets],
+  );
+  const currentSignature =
+    backtestMode === 'bets'
+      ? `bets:${testDraws}:${betsSignature}`
+      : `model:${model}:${weights.frequency.toFixed(2)}:${weights.overdue.toFixed(2)}:${weights.markov.toFixed(2)}:${betSize}:${testDraws}`;
+  const isBacktestStale =
+    backtestMeta !== null &&
+    (backtestMeta.mode !== backtestMode || backtestMeta.signature !== currentSignature);
 
   useEffect(() => {
     setBetSize(cfg.defaultBetSize);
     setLocked([]);
     setExcluded([]);
     setGeneratedBets([]);
+    setBacktestMode('model');
     setBacktest(null);
+    setBacktestMeta(null);
+    setBacktestRunCount(0);
     setBacktesting(false);
     setShowAllRanked(false);
     backtestSeqRef.current++;
@@ -151,6 +175,55 @@ export function PredictorPage({
     return Number.isFinite(n) ? n : undefined;
   };
 
+  const handleRunBacktest = async (
+    overrideMode?: 'model' | 'bets',
+    overrideBets?: GeneratedBet[],
+  ) => {
+    const modeToRun = overrideMode ?? backtestMode;
+    const betsToRun = overrideBets ?? generatedBets;
+    if (modeToRun === 'bets' && betsToRun.length === 0) {
+      onNotify(t('backtestNoBetsHint'));
+      return;
+    }
+
+    const seq = ++backtestSeqRef.current;
+    const targetGame = game;
+    const seed = (Date.now() ^ Math.imul(seq, 2654435761)) >>> 0;
+    const runSignature =
+      modeToRun === 'bets'
+        ? `bets:${testDraws}:${betsToRun.map((b) => b.numbers.join(',')).join('|')}`
+        : `model:${model}:${weights.frequency.toFixed(2)}:${weights.overdue.toFixed(2)}:${weights.markov.toFixed(2)}:${betSize}:${testDraws}`;
+
+    setBacktesting(true);
+    try {
+      const res =
+        modeToRun === 'bets'
+          ? await analyticsWorker.runBetsBacktest(
+              targetGame,
+              betsToRun.map((b) => b.numbers),
+              draws,
+              { model, testDraws, seed },
+            )
+          : await analyticsWorker.runBacktest(targetGame, draws, {
+              model,
+              weights,
+              testDraws,
+              betSize,
+              seed,
+            });
+      if (gameRef.current === targetGame && backtestSeqRef.current === seq) {
+        const nextRun = backtestRunCount + 1;
+        setBacktest(res);
+        setBacktestRunCount(nextRun);
+        setBacktestMeta({ mode: modeToRun, runNumber: nextRun, signature: runSignature });
+      }
+    } finally {
+      if (gameRef.current === targetGame && backtestSeqRef.current === seq) {
+        setBacktesting(false);
+      }
+    }
+  };
+
   const handleGenerate = async () => {
     if (!prediction) return;
     const latest = draws[draws.length - 1] ?? null;
@@ -173,30 +246,24 @@ export function PredictorPage({
     });
     setGeneratedBets(bets);
     setGenEmptyMsg(bets.length === 0);
-  };
-
-  const handleRunBacktest = async () => {
-    const seq = ++backtestSeqRef.current;
-    const targetGame = game;
-    setBacktesting(true);
-    try {
-      const res = await analyticsWorker.runBacktest(targetGame, draws, {
-        model,
-        weights,
-        testDraws,
-        betSize: cfg.defaultBetSize,
-      });
-      if (gameRef.current === targetGame && backtestSeqRef.current === seq) {
-        setBacktest(res);
-      }
-    } finally {
-      if (gameRef.current === targetGame && backtestSeqRef.current === seq) {
-        setBacktesting(false);
+    if (bets.length > 0) {
+      setBacktestMode('bets');
+      if (backtest !== null) {
+        void handleRunBacktest('bets', bets);
       }
     }
   };
 
-  const modelLabel = t('chartModel');
+  const REASON_CONCEPTS: Record<string, ConceptId> = {
+    hot_recent: 'reasonHot',
+    cold_recent: 'reasonCold',
+    overdue_above_avg: 'reasonOverdue',
+    strong_markov_affinity: 'reasonMarkov',
+    balanced_signal: 'reasonBalanced',
+  };
+
+  const activeBacktestMode = backtestMeta?.mode ?? backtestMode;
+  const modelLabel = activeBacktestMode === 'bets' ? t('generatedBetsLabel') : t('chartModel');
   const randomLabel = t('chartRandom');
   const backtestTierData = backtest
     ? cfg.prizeHits.map((h) => ({
@@ -233,18 +300,26 @@ export function PredictorPage({
             </div>
           </div>
           <div className="segmented">
-            <button type="button" className={model === 'ensemble' ? 'active' : ''} onClick={() => setModel('ensemble')}>
-              {t('modelEnsemble')}
-            </button>
-            <button type="button" className={model === 'frequency' ? 'active' : ''} onClick={() => setModel('frequency')}>
-              {t('modelFrequency')}
-            </button>
-            <button type="button" className={model === 'overdue' ? 'active' : ''} onClick={() => setModel('overdue')}>
-              {t('modelOverdue')}
-            </button>
-            <button type="button" className={model === 'markov' ? 'active' : ''} onClick={() => setModel('markov')}>
-              {t('modelMarkov')}
-            </button>
+            <InfoTip concept="ensemble">
+              <button type="button" className={model === 'ensemble' ? 'active' : ''} onClick={() => setModel('ensemble')}>
+                {t('modelEnsemble')}
+              </button>
+            </InfoTip>
+            <InfoTip concept="ewma">
+              <button type="button" className={model === 'frequency' ? 'active' : ''} onClick={() => setModel('frequency')}>
+                {t('modelFrequency')}
+              </button>
+            </InfoTip>
+            <InfoTip concept="overdueModel">
+              <button type="button" className={model === 'overdue' ? 'active' : ''} onClick={() => setModel('overdue')}>
+                {t('modelOverdue')}
+              </button>
+            </InfoTip>
+            <InfoTip concept="markov">
+              <button type="button" className={model === 'markov' ? 'active' : ''} onClick={() => setModel('markov')}>
+                {t('modelMarkov')}
+              </button>
+            </InfoTip>
           </div>
         </div>
 
@@ -252,7 +327,7 @@ export function PredictorPage({
           <div className="grid-3">
             <div className="field">
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>{t('weightFreq')}</span>
+                <ConceptLabel concept="ewma" label={t('weightFreq')} />
                 <span className="tabular">{Math.round((prediction?.weights.frequency ?? 0) * 100)}%</span>
               </div>
               <div className="slider-row">
@@ -267,7 +342,7 @@ export function PredictorPage({
             </div>
             <div className="field">
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>{t('weightOverdue')}</span>
+                <ConceptLabel concept="overdueModel" label={t('weightOverdue')} />
                 <span className="tabular">{Math.round((prediction?.weights.overdue ?? 0) * 100)}%</span>
               </div>
               <div className="slider-row">
@@ -282,7 +357,7 @@ export function PredictorPage({
             </div>
             <div className="field">
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>{t('weightMarkov')}</span>
+                <ConceptLabel concept="markov" label={t('weightMarkov')} />
                 <span className="tabular">{Math.round((prediction?.weights.markov ?? 0) * 100)}%</span>
               </div>
               <div className="slider-row">
@@ -344,8 +419,12 @@ export function PredictorPage({
                 <tr>
                   <th>#</th>
                   <th>{t('numbers')}</th>
-                  <th>{t('score')}</th>
-                  <th>{t('freqDelayMarkovHeader')}</th>
+                  <th>
+                    <ConceptLabel concept="score" label={t('score')} />
+                  </th>
+                  <th>
+                    <ConceptLabel concept="factorBars" label={t('freqDelayMarkovHeader')} />
+                  </th>
                   <th>Info</th>
                 </tr>
               </thead>
@@ -358,24 +437,36 @@ export function PredictorPage({
                     </td>
                     <td style={{ fontWeight: 700 }}>{p.score.toFixed(1)}</td>
                     <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                        <div className="factor-bar">
-                          <span style={{ width: `${p.factors.frequency}%`, background: '#ef4444' }} />
+                      <InfoTip
+                        title={`${t('numbers')} ${p.label} — ${t('score')} ${p.score.toFixed(1)}`}
+                        body={`🔴 Freq (EWMA): ${p.factors.frequency.toFixed(1)} • 🟠 Atraso: ${p.factors.overdue.toFixed(1)} • 🔵 Markov: ${p.factors.markov.toFixed(1)}`}
+                        example={
+                          model === 'ensemble'
+                            ? `Pesos: ${Math.round((prediction?.weights.frequency ?? 0) * 100)}% / ${Math.round((prediction?.weights.overdue ?? 0) * 100)}% / ${Math.round((prediction?.weights.markov ?? 0) * 100)}%`
+                            : undefined
+                        }
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <div className="factor-bar">
+                            <span style={{ width: `${p.factors.frequency}%`, background: '#ef4444' }} />
+                          </div>
+                          <div className="factor-bar">
+                            <span style={{ width: `${p.factors.overdue}%`, background: '#f59e0b' }} />
+                          </div>
+                          <div className="factor-bar">
+                            <span style={{ width: `${p.factors.markov}%`, background: '#38bdf8' }} />
+                          </div>
                         </div>
-                        <div className="factor-bar">
-                          <span style={{ width: `${p.factors.overdue}%`, background: '#f59e0b' }} />
-                        </div>
-                        <div className="factor-bar">
-                          <span style={{ width: `${p.factors.markov}%`, background: '#38bdf8' }} />
-                        </div>
-                      </div>
+                      </InfoTip>
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                         {p.reasons.map((r) => (
-                          <span key={r} className="badge" style={{ fontSize: '0.68rem' }}>
-                            {t(`reason_${r}` as TranslationKey)}
-                          </span>
+                          <InfoTip key={r} concept={REASON_CONCEPTS[r] ?? 'reasonBalanced'}>
+                            <span className="badge" style={{ fontSize: '0.68rem' }}>
+                              {t(`reason_${r}` as TranslationKey)}
+                            </span>
+                          </InfoTip>
                         ))}
                       </div>
                     </td>
@@ -418,7 +509,7 @@ export function PredictorPage({
             />
           </label>
           <label className="field">
-            {t('temperature')} ({temperature.toFixed(1)})
+            <ConceptLabel concept="temperature" label={`${t('temperature')} (${temperature.toFixed(1)})`} />
             <input
               type="range"
               min={0.4}
@@ -429,28 +520,28 @@ export function PredictorPage({
             />
           </label>
           <label className="field">
-            {t('oddRange')}
+            <ConceptLabel concept="oddEven" label={t('oddRange')} />
             <div style={{ display: 'flex', gap: 6 }}>
               <input className="input tabular" style={{ width: '100%' }} placeholder="min" value={oddMin} onChange={(e) => setOddMin(e.target.value)} />
               <input className="input tabular" style={{ width: '100%' }} placeholder="max" value={oddMax} onChange={(e) => setOddMax(e.target.value)} />
             </div>
           </label>
           <label className="field">
-            {t('sumRange')}
+            <ConceptLabel concept="sum" label={t('sumRange')} />
             <div style={{ display: 'flex', gap: 6 }}>
               <input className="input tabular" style={{ width: '100%' }} placeholder="min" value={sumMin} onChange={(e) => setSumMin(e.target.value)} />
               <input className="input tabular" style={{ width: '100%' }} placeholder="max" value={sumMax} onChange={(e) => setSumMax(e.target.value)} />
             </div>
           </label>
           <label className="field">
-            {t('frameRange')}
+            <ConceptLabel concept="frame" label={t('frameRange')} />
             <div style={{ display: 'flex', gap: 6 }}>
               <input className="input tabular" style={{ width: '100%' }} placeholder="min" value={frameMin} onChange={(e) => setFrameMin(e.target.value)} />
               <input className="input tabular" style={{ width: '100%' }} placeholder="max" value={frameMax} onChange={(e) => setFrameMax(e.target.value)} />
             </div>
           </label>
           <label className="field">
-            {t('repeatRange')}
+            <ConceptLabel concept="repeats" label={t('repeatRange')} />
             <div style={{ display: 'flex', gap: 6 }}>
               <input className="input tabular" style={{ width: '100%' }} placeholder="min" value={repeatMin} onChange={(e) => setRepeatMin(e.target.value)} />
               <input className="input tabular" style={{ width: '100%' }} placeholder="max" value={repeatMax} onChange={(e) => setRepeatMax(e.target.value)} />
@@ -512,25 +603,69 @@ export function PredictorPage({
         )}
       </section>
 
-      {/* Walk-Forward Backtest */}
+      {/* Walk-Forward / Bets Backtest */}
       <section className="card">
         <div className="card-header">
           <div>
-            <h3 className="card-title">{t('backtestTitle')}</h3>
-            <div className="card-subtitle">{t('backtestDesc')}</div>
+            <h3 className="card-title">
+              <ConceptLabel concept="backtest" label={t('backtestTitle')} />
+            </h3>
+            <div className="card-subtitle">
+              {backtestMode === 'bets' ? t('backtestBetsDesc') : t('backtestDesc')}
+            </div>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div className="segmented">
+              <InfoTip concept="backtest">
+                <button
+                  type="button"
+                  className={backtestMode === 'model' ? 'active' : ''}
+                  onClick={() => setBacktestMode('model')}
+                >
+                  {t('backtestModeModel')}
+                </button>
+              </InfoTip>
+              <InfoTip concept="betsBacktest">
+                <button
+                  type="button"
+                  className={backtestMode === 'bets' ? 'active' : ''}
+                  disabled={generatedBets.length === 0}
+                  onClick={() => setBacktestMode('bets')}
+                >
+                  {t('backtestModeBets')} ({generatedBets.length})
+                </button>
+              </InfoTip>
+            </div>
             <select className="select tabular" value={testDraws} onChange={(e) => setTestDraws(Number(e.target.value))}>
               <option value={50}>50 {t('draws')}</option>
               <option value={100}>100 {t('draws')}</option>
               <option value={200}>200 {t('draws')}</option>
             </select>
-            <button type="button" className="btn btn-primary" disabled={backtesting} onClick={handleRunBacktest}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={backtesting || (backtestMode === 'bets' && generatedBets.length === 0)}
+              onClick={() => void handleRunBacktest()}
+            >
               <Play size={14} />
               {backtesting ? t('runningBacktest') : t('runBacktest')}
             </button>
           </div>
         </div>
+
+        {backtest && backtestMeta && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
+            <span className="badge badge-accent tabular">
+              {t('backtestRunMeta')
+                .replace('{run}', String(backtestMeta.runNumber))
+                .replace('{draws}', String(backtest.evaluatedDraws))
+                .replace('{size}', String(backtest.betSize))}
+            </span>
+            {isBacktestStale && (
+              <span className="badge badge-warning">{t('backtestStale')}</span>
+            )}
+          </div>
+        )}
 
         {backtest && (
           <>

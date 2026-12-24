@@ -1,4 +1,4 @@
-import { formatNumber, getGridNumbers, type GameId } from '@loterias/core';
+import { formatNumber, getGameConfig, getGridNumbers, type GameId } from '@loterias/core';
 import type { ReactNode } from 'react';
 
 export interface GridCellState {
@@ -38,7 +38,10 @@ function getHeatBackground(heat?: number, color: GridCellState['heatColor'] = 'a
 
 export function LotteryGrid({ game, cells, onSelect, ariaLabel }: LotteryGridProps) {
   const numbers = getGridNumbers(game);
-  const gridClass = game === 'lotofacil' ? 'lottery-grid lottery-grid-5' : 'lottery-grid lottery-grid-10';
+  const gridClass =
+    getGameConfig(game).gridCols === 5
+      ? 'lottery-grid lottery-grid-5'
+      : 'lottery-grid lottery-grid-10';
 
   return (
     <div className={gridClass} role="group" aria-label={ariaLabel}>

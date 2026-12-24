@@ -147,4 +147,64 @@ describe('computeStats', () => {
     expect(num16.currentDelay).toBe(1);
     expect(num16.overdueRatio).toBeGreaterThan(0);
   });
+
+  it('supports Mega-Sena 6x10 grid, 28 frame numbers, 10% mean freq, and prizeTierStats', () => {
+    const grid = getGridNumbers('megasena');
+    expect(grid).toHaveLength(60);
+    expect(grid[0]).toBe(1);
+    expect(grid[59]).toBe(60);
+    expect(getFrameSet('megasena').size).toBe(28);
+
+    const makeMega = (
+      concurso: number,
+      numbers: number[],
+      senaWinners: number,
+      senaPrize: number,
+      quinaPrize: number,
+    ): Draw => ({
+      game: 'megasena',
+      concurso,
+      date: `2026-01-${String(concurso).padStart(2, '0')}`,
+      nextDate: null,
+      numbers,
+      drawOrder: numbers,
+      accumulated: senaWinners === 0,
+      totalCollected: 1000000,
+      estimatedNextPrize: 5000000,
+      accumulatedNextPrize: 0,
+      prizeTiers: [
+        { faixa: 1, description: '6 acertos', hits: 6, winners: senaWinners, prize: senaPrize },
+        { faixa: 2, description: '5 acertos', hits: 5, winners: 10, prize: quinaPrize },
+        { faixa: 3, description: '4 acertos', hits: 4, winners: 100, prize: 800 },
+      ],
+      location: 'SP',
+    });
+
+    const draws: Draw[] = [
+      makeMega(1, [1, 2, 3, 4, 5, 6], 0, 0, 40000), // accumulated -> excluded from avg/median Sena
+      makeMega(2, [7, 8, 9, 10, 11, 12], 1, 10000000, 50000),
+      makeMega(3, [13, 14, 15, 16, 17, 18], 2, 20000000, 60000),
+      makeMega(4, [19, 20, 21, 22, 23, 24], 1, 60000000, 70000),
+    ];
+
+    const report = computeStats('megasena', draws, 'all');
+    const meanFreq =
+      report.numberStats.reduce((acc, s) => acc + s.frequency, 0) / report.numberStats.length;
+    expect(meanFreq).toBeCloseTo(0.1, 8);
+
+    const sena = report.prizeTierStats.find((p) => p.hits === 6)!;
+    expect(sena.drawsWithTier).toBe(4);
+    expect(sena.drawsWithWinners).toBe(3);
+    expect(sena.winDrawRate).toBeCloseTo(0.75, 8);
+    expect(sena.avgPrizeWhenWon).toBeCloseTo(30000000, 4);
+    expect(sena.medianPrizeWhenWon).toBeCloseTo(20000000, 4);
+    expect(sena.minPrizeWhenWon).toBe(10000000);
+    expect(sena.maxPrizeWhenWon).toBe(60000000);
+    expect(sena.maxPrizeConcurso).toBe(4);
+    expect(sena.totalPaid).toBe(10000000 + 2 * 20000000 + 60000000);
+
+    const quina = report.prizeTierStats.find((p) => p.hits === 5)!;
+    expect(quina.avgPrizeWhenWon).toBeCloseTo(55000, 4);
+    expect(quina.medianPrizeWhenWon).toBeCloseTo(55000, 4);
+  });
 });

@@ -1,6 +1,7 @@
 import type {
   BacktestOptions,
   BacktestResult,
+  BetsBacktestOptions,
   ComputePredictionOptions,
   Draw,
   GameId,
@@ -79,6 +80,15 @@ class AnalyticsWorkerClient {
 
   runBacktest(game: GameId, draws: Draw[], options: BacktestOptions): Promise<BacktestResult> {
     return this.call<BacktestResult>({ type: 'backtest', game, draws, options });
+  }
+
+  runBetsBacktest(
+    game: GameId,
+    bets: number[][],
+    draws: Draw[],
+    options: BetsBacktestOptions,
+  ): Promise<BacktestResult> {
+    return this.call<BacktestResult>({ type: 'backtestBets', game, bets, draws, options });
   }
 }
 

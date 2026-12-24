@@ -164,4 +164,41 @@ describe('fetchDrawRange', () => {
     ).rejects.toThrow('Not found');
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
+
+  it('parses real-format Mega-Sena #3099 and #1 payloads plus Sena/Quina/Quadra fallback', () => {
+    const latest = parseCaixaDraw('megasena', {
+      numero: 3099,
+      dataApuracao: '15/12/2026',
+      dataProximoConcurso: '01/01/2027',
+      listaDezenas: ['28', '30', '33', '43', '51', '57'],
+      dezenasSorteadasOrdemSorteio: ['57', '28', '43', '30', '51', '33'],
+      acumulado: false,
+      valorArrecadado: 35925480,
+      valorEstimadoProximoConcurso: 1000000000,
+      valorAcumuladoProximoConcurso: 0,
+      listaRateioPremio: [
+        { faixa: 1, descricaoFaixa: '6 acertos', numeroDeGanhadores: 1, valorPremio: 15317036.35 },
+        { faixa: 2, descricaoFaixa: '5 acertos', numeroDeGanhadores: 18, valorPremio: 58231.21 },
+        { faixa: 3, descricaoFaixa: '4 acertos', numeroDeGanhadores: 1883, valorPremio: 795.2 },
+      ],
+    });
+    expect(latest.game).toBe('megasena');
+    expect(latest.numbers).toEqual([28, 30, 33, 43, 51, 57]);
+    expect(latest.prizeTiers.map((t) => t.hits)).toEqual([6, 5, 4]);
+
+    const first = parseCaixaDraw('megasena', {
+      numero: 1,
+      dataApuracao: '11/03/1996',
+      dataProximoConcurso: '',
+      listaDezenas: ['04', '05', '30', '33', '41', '52'],
+      acumulado: true,
+      listaRateioPremio: [
+        { faixa: 1, descricaoFaixa: 'Sena', numeroDeGanhadores: 0, valorPremio: 0 },
+        { faixa: 2, descricaoFaixa: 'Quina', numeroDeGanhadores: 17, valorPremio: 39158.92 },
+        { faixa: 3, descricaoFaixa: 'Quadra', numeroDeGanhadores: 2016, valorPremio: 330.21 },
+      ],
+    });
+    expect(first.nextDate).toBeNull();
+    expect(first.prizeTiers.map((t) => t.hits)).toEqual([6, 5, 4]);
+  });
 });
