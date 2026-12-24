@@ -38,6 +38,7 @@ interface PredictorPageProps {
   syncing: boolean;
   onSyncRecent: () => void;
   onSyncFull: () => void;
+  onOpenDocs?: () => void;
   onSendToChecker: (numbers: number[]) => void;
   onSaveBet: (name: string, numbers: number[]) => void;
   onNotify: (msg: string) => void;
@@ -49,6 +50,7 @@ export function PredictorPage({
   syncing,
   onSyncRecent,
   onSyncFull,
+  onOpenDocs,
   onSendToChecker,
   onSaveBet,
   onNotify,
@@ -165,7 +167,14 @@ export function PredictorPage({
   }, [prediction, locked, excluded]);
 
   if (draws.length === 0) {
-    return <EmptyState syncing={syncing} onSyncRecent={onSyncRecent} onSyncFull={onSyncFull} />;
+    return (
+      <EmptyState
+        syncing={syncing}
+        onSyncRecent={onSyncRecent}
+        onSyncFull={onSyncFull}
+        onOpenDocs={onOpenDocs}
+      />
+    );
   }
 
   const parseOptInt = (v: string): number | undefined => {
@@ -284,9 +293,16 @@ export function PredictorPage({
     <>
       <div className="disclaimer">
         <AlertTriangle size={20} color="#f59e0b" style={{ flexShrink: 0, marginTop: 2 }} />
-        <div>
+        <div style={{ flex: 1 }}>
           <strong>{t('disclaimerTitle')}</strong>
           <span>{t('disclaimerBody')}</span>
+          {onOpenDocs && (
+            <div style={{ marginTop: 8 }}>
+              <button type="button" className="btn btn-sm" onClick={onOpenDocs}>
+                📖 {t('readScienceGuide')}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -400,7 +416,18 @@ export function PredictorPage({
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">{t('topRanked')}</h3>
+            <div>
+              <h3 className="card-title">{t('topRanked')}</h3>
+              <div
+                style={{
+                  fontSize: '0.73rem',
+                  color: 'var(--text-muted)',
+                  marginTop: 3,
+                }}
+              >
+                🔴 {t('legendFreq')} • 🟠 {t('legendDelay')} • 🔵 {t('legendMarkov')}
+              </div>
+            </div>
             {(prediction?.numbers.length ?? 0) > 25 && (
               <button
                 type="button"
@@ -439,10 +466,10 @@ export function PredictorPage({
                     <td>
                       <InfoTip
                         title={`${t('numbers')} ${p.label} — ${t('score')} ${p.score.toFixed(1)}`}
-                        body={`🔴 Freq (EWMA): ${p.factors.frequency.toFixed(1)} • 🟠 Atraso: ${p.factors.overdue.toFixed(1)} • 🔵 Markov: ${p.factors.markov.toFixed(1)}`}
+                        body={`🔴 ${t('legendFreq')}: ${p.factors.frequency.toFixed(1)} • 🟠 ${t('legendDelay')}: ${p.factors.overdue.toFixed(1)} • 🔵 ${t('legendMarkov')}: ${p.factors.markov.toFixed(1)}`}
                         example={
                           model === 'ensemble'
-                            ? `Pesos: ${Math.round((prediction?.weights.frequency ?? 0) * 100)}% / ${Math.round((prediction?.weights.overdue ?? 0) * 100)}% / ${Math.round((prediction?.weights.markov ?? 0) * 100)}%`
+                            ? `${t('weightsShort')}: ${Math.round((prediction?.weights.frequency ?? 0) * 100)}% / ${Math.round((prediction?.weights.overdue ?? 0) * 100)}% / ${Math.round((prediction?.weights.markov ?? 0) * 100)}%`
                             : undefined
                         }
                       >

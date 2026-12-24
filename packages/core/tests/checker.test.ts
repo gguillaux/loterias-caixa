@@ -115,6 +115,27 @@ describe('CSV and manual parsing', () => {
       { id: '1', game: 'lotomania', name: 'ZeroTest', numbers: [0, 5, 99], createdAt: '2026-01-01' },
     ]);
     expect(exported).toBe('ZeroTest,00,05,99');
+
+    const formulaExport = exportBetsCsv([
+      {
+        id: '2',
+        game: 'megasena',
+        name: '=HYPERLINK("http://evil")',
+        numbers: [1, 2, 3, 4, 5, 6],
+        createdAt: '2026-01-01',
+      },
+      {
+        id: '3',
+        game: 'megasena',
+        name: '+1+1',
+        numbers: [7, 8, 9, 10, 11, 12],
+        createdAt: '2026-01-01',
+      },
+    ]);
+    expect(formulaExport.split('\n')).toEqual([
+      '\'=HYPERLINK("http://evil"),01,02,03,04,05,06',
+      '\'+1+1,07,08,09,10,11,12',
+    ]);
   });
 
   it('parses freeform number input preserving Lotomania 00', () => {

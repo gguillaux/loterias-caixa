@@ -23,6 +23,7 @@ interface StatisticsPageProps {
   syncing: boolean;
   onSyncRecent: () => void;
   onSyncFull: () => void;
+  onOpenDocs?: () => void;
 }
 
 type HeatmapMode = 'frequency' | 'delay' | 'zscore';
@@ -37,6 +38,7 @@ export function StatisticsPage({
   syncing,
   onSyncRecent,
   onSyncFull,
+  onOpenDocs,
 }: StatisticsPageProps) {
   const { t, locale, formatPercent } = useI18n();
   const cfg = getGameConfig(game);
@@ -87,7 +89,14 @@ export function StatisticsPage({
   }, [stats, mode, selectedNum]);
 
   if (!stats || stats.totalDraws === 0) {
-    return <EmptyState syncing={syncing} onSyncRecent={onSyncRecent} onSyncFull={onSyncFull} />;
+    return (
+      <EmptyState
+        syncing={syncing}
+        onSyncRecent={onSyncRecent}
+        onSyncFull={onSyncFull}
+        onOpenDocs={onOpenDocs}
+      />
+    );
   }
 
   const selectedStat =
@@ -107,7 +116,9 @@ export function StatisticsPage({
       {/* Controls bar */}
       <div className="card" style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span className="card-subtitle">{t('windowLabel')}:</span>
+          <span className="card-subtitle">
+            <ConceptLabel concept="analysisWindow" label={`${t('windowLabel')}:`} />
+          </span>
           <div className="segmented">
             {WINDOW_OPTIONS.map((opt) => (
               <button
@@ -224,7 +235,9 @@ export function StatisticsPage({
               </div>
             </div>
             <div>
-              <div className="kpi-label">{t('maxGap')}</div>
+              <div className="kpi-label">
+                <ConceptLabel concept="maxGap" label={t('maxGap')} />
+              </div>
               <div className="kpi-value tabular" style={{ fontSize: '1.2rem' }}>
                 {selectedStat.maxGap}
               </div>
@@ -235,7 +248,9 @@ export function StatisticsPage({
           </div>
 
           <div style={{ marginBottom: 16 }}>
-            <div className="kpi-label">{t('recent20')}</div>
+            <div className="kpi-label">
+              <ConceptLabel concept="recent20" label={t('recent20')} />
+            </div>
             <div className="sparkline">
               {selectedStat.recentAppearances.map((hit, i) => (
                 <span key={i} className={`spark-dot ${hit ? 'hit' : ''}`} />

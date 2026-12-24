@@ -28,6 +28,16 @@ interface CheckerPageProps {
   onNotify: (msg: string) => void;
 }
 
+function nCrBigInt(n: number, k: number): bigint {
+  if (k < 0 || k > n) return 0n;
+  const r = Math.min(k, n - k);
+  let res = 1n;
+  for (let i = 1; i <= r; i++) {
+    res = (res * BigInt(n - r + i)) / BigInt(i);
+  }
+  return res;
+}
+
 export function CheckerPage({
   game,
   draws,
@@ -39,7 +49,7 @@ export function CheckerPage({
   onDeleteBet,
   onNotify,
 }: CheckerPageProps) {
-  const { t, formatDate } = useI18n();
+  const { t, locale, formatDate } = useI18n();
   const cfg = getGameConfig(game);
   const [pasteText, setPasteText] = useState('');
   const [betName, setBetName] = useState('');
@@ -54,6 +64,14 @@ export function CheckerPage({
   );
   const isCompleteBet =
     selectedNumbers.length >= cfg.minBetSize && selectedNumbers.length <= cfg.maxBetSize;
+  const multiBetStats = useMemo(() => {
+    if (!isCompleteBet || cfg.maxBetSize <= cfg.minBetSize) return null;
+    const combos = nCrBigInt(selectedNumbers.length, cfg.drawSize);
+    const total = nCrBigInt(cfg.numberCount, cfg.drawSize);
+    if (combos <= 0n || total <= 0n) return null;
+    const odds = Math.max(1, Math.round(Number(total) / Number(combos)));
+    return { combos: Number(combos), odds };
+  }, [isCompleteBet, cfg.maxBetSize, cfg.minBetSize, cfg.drawSize, cfg.numberCount, selectedNumbers.length]);
 
   const cells = useMemo(() => {
     const map = new Map<number, GridCellState>();
@@ -178,6 +196,22 @@ export function CheckerPage({
             <div style={{ marginTop: 10 }}>
               <span className="badge badge-warning">
                 {t('incompleteBetNotice').replace('{min}', String(cfg.minBetSize))}
+              </span>
+            </div>
+          )}
+          {multiBetStats && (
+            <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span className="badge badge-accent tabular">
+                <ConceptLabel
+                  concept="multiBet"
+                  label={t('combinationsCount').replace(
+                    '{count}',
+                    multiBetStats.combos.toLocaleString(locale),
+                  )}
+                />
+              </span>
+              <span className="badge tabular">
+                {t('jackpotChance').replace('{odds}', multiBetStats.odds.toLocaleString(locale))}
               </span>
             </div>
           )}

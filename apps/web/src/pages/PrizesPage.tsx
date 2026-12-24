@@ -25,6 +25,7 @@ interface PrizesPageProps {
   syncing: boolean;
   onSyncRecent: () => void;
   onSyncFull: () => void;
+  onOpenDocs?: () => void;
 }
 
 const WINDOW_OPTIONS: Array<number | 'all'> = [10, 25, 50, 100, 500, 'all'];
@@ -37,6 +38,7 @@ export function PrizesPage({
   syncing,
   onSyncRecent,
   onSyncFull,
+  onOpenDocs,
 }: PrizesPageProps) {
   const { t, locale, formatCurrency, formatDate, formatPercent } = useI18n();
   const [selectedHits, setSelectedHits] = useState<number | null>(null);
@@ -63,7 +65,14 @@ export function PrizesPage({
   };
 
   if (!stats || stats.totalDraws === 0) {
-    return <EmptyState syncing={syncing} onSyncRecent={onSyncRecent} onSyncFull={onSyncFull} />;
+    return (
+      <EmptyState
+        syncing={syncing}
+        onSyncRecent={onSyncRecent}
+        onSyncFull={onSyncFull}
+        onOpenDocs={onOpenDocs}
+      />
+    );
   }
 
   const avgLabel = t('avgPrize');
@@ -305,11 +314,15 @@ export function PrizesPage({
                 </th>
                 <th>{t('minPrize')}</th>
                 <th>{t('maxPrize')}</th>
-                <th>{t('avgWinners')}</th>
+                <th>
+                  <ConceptLabel concept="avgWinners" label={t('avgWinners')} />
+                </th>
                 <th>
                   <ConceptLabel concept="winRate" label={t('winRate')} />
                 </th>
-                <th>{t('totalPaid')}</th>
+                <th>
+                  <ConceptLabel concept="totalPaid" label={t('totalPaid')} />
+                </th>
               </tr>
             </thead>
             <tbody className="tabular">

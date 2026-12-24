@@ -144,7 +144,9 @@ export function parseNumberInput(game: GameId, input: string): number[] {
 
 export function exportBetsCsv(bets: SavedBet[]): string {
   const rows = bets.map((b) => {
-    const safeName = b.name.replace(/[,;\r\n]+/g, ' ').trim() || 'Aposta';
+    const cleaned = b.name.replace(/[,;\r\n]+/g, ' ').trim() || 'Aposta';
+    // Neutralize spreadsheet formula injection (CSV injection)
+    const safeName = /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
     return [safeName, ...b.numbers.map(formatNumber)].join(',');
   });
   return rows.join('\n');

@@ -509,6 +509,7 @@ export function App() {
                 syncing={isSyncing}
                 onSyncRecent={() => handleSync('recent')}
                 onSyncFull={() => handleSync('full')}
+                onOpenDocs={() => setTab('docs')}
                 onExportJson={handleExportJson}
                 onImportJson={handleImportJson}
                 onClearCache={handleClearCache}
@@ -523,6 +524,7 @@ export function App() {
                 syncing={isSyncing}
                 onSyncRecent={() => handleSync('recent')}
                 onSyncFull={() => handleSync('full')}
+                onOpenDocs={() => setTab('docs')}
               />
             )}
             {tab === 'prizes' && (
@@ -534,6 +536,7 @@ export function App() {
                 syncing={isSyncing}
                 onSyncRecent={() => handleSync('recent')}
                 onSyncFull={() => handleSync('full')}
+                onOpenDocs={() => setTab('docs')}
               />
             )}
             {tab === 'predictor' && (
@@ -543,6 +546,7 @@ export function App() {
                 syncing={isSyncing}
                 onSyncRecent={() => handleSync('recent')}
                 onSyncFull={() => handleSync('full')}
+                onOpenDocs={() => setTab('docs')}
                 onSendToChecker={handleSendToChecker}
                 onSaveBet={handleSaveBet}
                 onNotify={showToast}
@@ -568,6 +572,7 @@ export function App() {
                 syncing={isSyncing}
                 onSyncRecent={() => handleSync('recent')}
                 onSyncFull={() => handleSync('full')}
+                onOpenDocs={() => setTab('docs')}
               />
             )}
             {tab === 'docs' && <DocsPage />}

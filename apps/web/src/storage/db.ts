@@ -160,7 +160,7 @@ function sanitizePrizeTiers(raw: unknown): PrizeTier[] {
     const rec = entry as Record<string, unknown>;
     tiers.push({
       faixa: typeof rec.faixa === 'number' && Number.isInteger(rec.faixa) && rec.faixa > 0 ? rec.faixa : i + 1,
-      description: typeof rec.description === 'string' ? rec.description : '',
+      description: typeof rec.description === 'string' ? rec.description.slice(0, 120) : '',
       hits: typeof rec.hits === 'number' && Number.isInteger(rec.hits) && rec.hits >= 0 ? rec.hits : null,
       winners: Math.trunc(toSafeNonNegNumber(rec.winners)),
       prize: toSafeNonNegNumber(rec.prize),
@@ -200,7 +200,7 @@ function sanitizeImportedDraw(raw: unknown): Draw | null {
     estimatedNextPrize: toSafeNonNegNumber(rec.estimatedNextPrize),
     accumulatedNextPrize: toSafeNonNegNumber(rec.accumulatedNextPrize),
     prizeTiers: sanitizePrizeTiers(rec.prizeTiers),
-    location: typeof rec.location === 'string' ? rec.location : '',
+    location: typeof rec.location === 'string' ? rec.location.slice(0, 120) : '',
   };
 }
 
@@ -214,9 +214,12 @@ function sanitizeImportedBet(raw: unknown): SavedBet | null {
   if (numbers.length === 0) return null;
 
   return {
-    id: rec.id.trim(),
+    id: rec.id.trim().slice(0, 120),
     game: rec.game,
-    name: typeof rec.name === 'string' && rec.name.trim().length > 0 ? rec.name.trim() : 'Aposta',
+    name:
+      typeof rec.name === 'string' && rec.name.trim().length > 0
+        ? rec.name.trim().slice(0, 80)
+        : 'Aposta',
     numbers,
     createdAt:
       typeof rec.createdAt === 'string' && rec.createdAt.trim().length > 0

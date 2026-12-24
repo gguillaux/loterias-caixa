@@ -1,5 +1,5 @@
 import { HelpCircle } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { isValidElement, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { GLOSSARY, type ConceptId } from '../i18n/glossary';
 import { useI18n } from '../i18n/I18nContext';
@@ -11,6 +11,7 @@ interface InfoTipProps {
   example?: string;
   children?: ReactNode;
   className?: string;
+  interactiveChild?: boolean;
 }
 
 interface TooltipCoords {
@@ -19,7 +20,15 @@ interface TooltipCoords {
   placement: 'top' | 'bottom';
 }
 
-export function InfoTip({ concept, title, body, example, children, className }: InfoTipProps) {
+export function InfoTip({
+  concept,
+  title,
+  body,
+  example,
+  children,
+  className,
+  interactiveChild,
+}: InfoTipProps) {
   const { locale } = useI18n();
   const tooltipId = useId();
   const triggerRef = useRef<HTMLSpanElement | null>(null);
@@ -28,8 +37,11 @@ export function InfoTip({ concept, title, body, example, children, className }: 
 
   const entry = concept ? GLOSSARY[locale][concept] : undefined;
   const resolvedTitle = title ?? entry?.title ?? '';
+  const resolvedIcon = entry?.icon;
   const resolvedBody = body ?? entry?.summary ?? '';
   const resolvedExample = example ?? entry?.example;
+  const hasInteractiveChild =
+    interactiveChild ?? (isValidElement(children) && children.type === 'button');
 
   const updatePosition = useCallback(() => {
     const el = triggerRef.current;
@@ -76,7 +88,7 @@ export function InfoTip({ concept, title, body, example, children, className }: 
       <span
         ref={triggerRef}
         className={`tooltip-trigger ${className ?? ''}`}
-        tabIndex={0}
+        tabIndex={hasInteractiveChild ? undefined : 0}
         aria-describedby={open ? tooltipId : undefined}
         onMouseEnter={show}
         onMouseLeave={hide}
@@ -104,7 +116,12 @@ export function InfoTip({ concept, title, body, example, children, className }: 
             className={`tooltip-portal tooltip-${coords.placement}`}
             style={{ top: coords.top, left: coords.left }}
           >
-            {resolvedTitle && <div className="tooltip-title">{resolvedTitle}</div>}
+            {resolvedTitle && (
+              <div className="tooltip-title">
+                {resolvedIcon ? `${resolvedIcon} ` : ''}
+                {resolvedTitle}
+              </div>
+            )}
             <div className="tooltip-body">{resolvedBody}</div>
             {resolvedExample && <div className="tooltip-example">{resolvedExample}</div>}
           </div>,

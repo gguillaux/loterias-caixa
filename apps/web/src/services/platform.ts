@@ -77,6 +77,8 @@ export async function saveTextFile(
   return true;
 }
 
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
 export async function openTextFile(
   accept: string,
   filters?: Array<{ name: string; extensions: string[] }>,
@@ -84,7 +86,7 @@ export async function openTextFile(
   if (window.desktopAPI?.isElectron) {
     return window.desktopAPI.openTextFile({ filters });
   }
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
@@ -94,8 +96,16 @@ export async function openTextFile(
         resolve(null);
         return;
       }
-      const content = await file.text();
-      resolve({ name: file.name, content });
+      if (file.size > MAX_FILE_BYTES) {
+        reject(new Error('File exceeds maximum allowed size (25 MB)'));
+        return;
+      }
+      try {
+        const content = await file.text();
+        resolve({ name: file.name, content });
+      } catch (err) {
+        reject(err);
+      }
     };
     input.oncancel = () => resolve(null);
     input.click();

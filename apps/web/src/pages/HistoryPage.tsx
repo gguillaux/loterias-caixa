@@ -13,6 +13,7 @@ import {
   YAxis,
 } from 'recharts';
 import { EmptyState } from '../components/EmptyState';
+import { ConceptLabel } from '../components/InfoTooltip';
 import { useI18n } from '../i18n/I18nContext';
 
 interface HistoryPageProps {
@@ -21,6 +22,7 @@ interface HistoryPageProps {
   syncing: boolean;
   onSyncRecent: () => void;
   onSyncFull: () => void;
+  onOpenDocs?: () => void;
 }
 
 const PAGE_SIZE = 25;
@@ -33,6 +35,7 @@ export function HistoryPage({
   syncing,
   onSyncRecent,
   onSyncFull,
+  onOpenDocs,
 }: HistoryPageProps) {
   const { t, locale, formatCurrency, formatDate } = useI18n();
   const cfg = getGameConfig(game);
@@ -126,7 +129,14 @@ export function HistoryPage({
   }, [fullPrizeHistory]);
 
   if (draws.length === 0) {
-    return <EmptyState syncing={syncing} onSyncRecent={onSyncRecent} onSyncFull={onSyncFull} />;
+    return (
+      <EmptyState
+        syncing={syncing}
+        onSyncRecent={onSyncRecent}
+        onSyncFull={onSyncFull}
+        onOpenDocs={onOpenDocs}
+      />
+    );
   }
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -138,7 +148,9 @@ export function HistoryPage({
       <section className="grid-2">
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">{t('winnersChart')}</h3>
+            <h3 className="card-title">
+              <ConceptLabel concept="historyWinners" label={t('winnersChart')} />
+            </h3>
           </div>
           <div style={{ width: '100%', height: 240 }}>
             <ResponsiveContainer>
@@ -155,7 +167,9 @@ export function HistoryPage({
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">{t('prizeChart')}</h3>
+            <h3 className="card-title">
+              <ConceptLabel concept="historyPrizes" label={t('prizeChart')} />
+            </h3>
           </div>
           <div style={{ width: '100%', height: 240 }}>
             <ResponsiveContainer>
@@ -177,18 +191,23 @@ export function HistoryPage({
 
       <section className="card">
         <div className="card-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 220 }}>
-            <Search size={17} color="var(--text-muted)" />
-            <input
-              className="input"
-              style={{ flex: 1 }}
-              placeholder={t('searchHistory')}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setPage(1);
-              }}
-            />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 220 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Search size={17} color="var(--text-muted)" />
+              <input
+                className="input"
+                style={{ flex: 1 }}
+                placeholder={t('searchHistory')}
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', paddingLeft: 27 }}>
+              💡 {t('historySearchHint')}
+            </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <div className="segmented">

@@ -13,6 +13,7 @@ interface DashboardPageProps {
   syncing: boolean;
   onSyncRecent: () => void;
   onSyncFull: () => void;
+  onOpenDocs?: () => void;
   onExportJson: () => void;
   onImportJson: () => void;
   onClearCache: () => void;
@@ -26,6 +27,7 @@ export function DashboardPage({
   syncing,
   onSyncRecent,
   onSyncFull,
+  onOpenDocs,
   onExportJson,
   onImportJson,
   onClearCache,
@@ -34,7 +36,12 @@ export function DashboardPage({
 
   if (draws.length === 0) {
     return (
-      <EmptyState syncing={syncing} onSyncRecent={onSyncRecent} onSyncFull={onSyncFull} />
+      <EmptyState
+        syncing={syncing}
+        onSyncRecent={onSyncRecent}
+        onSyncFull={onSyncFull}
+        onOpenDocs={onOpenDocs}
+      />
     );
   }
 
@@ -66,9 +73,13 @@ export function DashboardPage({
             </h2>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <span className={`badge ${latest.accumulated ? 'badge-warning' : 'badge-success'}`}>
-              {latest.accumulated ? t('accumulated') : t('paidOut')}
-            </span>
+            {latest.accumulated ? (
+              <InfoTip concept="accumulated">
+                <span className="badge badge-warning">{t('accumulated')}</span>
+              </InfoTip>
+            ) : (
+              <span className="badge badge-success">{t('paidOut')}</span>
+            )}
             {latest.nextDate && (
               <span className="badge badge-accent">
                 {t('nextDraw')}: {formatDate(latest.nextDate)}
@@ -118,7 +129,9 @@ export function DashboardPage({
         </div>
 
         <div className="card">
-          <div className="kpi-label">{t('coverage')}</div>
+          <div className="kpi-label">
+            <ConceptLabel concept="coverage" label={t('coverage')} />
+          </div>
           <div className="kpi-value tabular">{formatPercent(coverage, 1)}</div>
           <div className="kpi-sub">
             #{draws[0]?.concurso} → #{latest.concurso}
@@ -230,7 +243,11 @@ export function DashboardPage({
                   <span className="ball ball-sm">{item.label}</span>
                   <div className="tabular" style={{ fontSize: '0.78rem' }}>
                     <div style={{ fontWeight: 700 }}>{formatPercent(item.frequency, 1)}</div>
-                    <div style={{ color: 'var(--text-muted)' }}>Z {item.zScore >= 0 ? '+' : ''}{item.zScore.toFixed(2)}</div>
+                    <div style={{ color: 'var(--text-muted)' }}>
+                      <InfoTip concept="zScore">
+                        <span>Z {item.zScore >= 0 ? '+' : ''}{item.zScore.toFixed(2)}</span>
+                      </InfoTip>
+                    </div>
                   </div>
                 </div>
               ))}
